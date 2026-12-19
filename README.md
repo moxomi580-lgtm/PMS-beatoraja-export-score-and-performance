@@ -15,3 +15,8 @@ pms_export2excel.py: turns scores set into excel file sorted by chart difficulty
 outputs to /outputBurger
 
 assumes beatoraja 0.8.8 java install with full jdk on windows 11
+
+
+
+
+place next to beatoraja.jar
