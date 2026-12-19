@@ -1135,7 +1135,7 @@ def load_static_data():
 
 # scoreing
 
-def score_chart(sha, clr, epg, lpg, egr, lgr, sn, misses, meta, levels, insane_q_tags, chart_cache=None):
+def score_chart(sha, clr, epg, lpg, egr, lgr, sn, misses, meta, levels, insane_q_tags, chart_cache=None, good=0):
     # look up song details from songdata.db
     default_meta = (sha[:12], 0, 0, 0, 0.0, None, None)
     title, meta_notes, raw_lsec, in_lvl, peak, cpath, ban = meta.get(sha, default_meta)
@@ -1241,8 +1241,12 @@ def score_chart(sha, clr, epg, lpg, egr, lgr, sn, misses, meta, levels, insane_q
         term_diff = f"~lv{diff:.1f}"
         is_est = True
 
+    # count unplayed notes from early quits as misses
+    judged_notes = (epg or 0) + (lpg or 0) + (egr or 0) + (lgr or 0) + (good or 0) + (misses or 0)
+    unplayed_notes = max(0, notes - judged_notes)
+    raw_misses = (misses or 0) + unplayed_notes
+
     # subtract expected misses from 8 and 9 chords
-    raw_misses = misses or 0
     m_cnt = max(0, raw_misses - expected_misses)
     reachable_notes = max(1, notes - expected_misses)
 
@@ -1253,8 +1257,8 @@ def score_chart(sha, clr, epg, lpg, egr, lgr, sn, misses, meta, levels, insane_q
     max_ex_score = reachable_notes * 2
     acc = min(1.0, ex_score / max_ex_score)
 
-    # virtual fc when cleared and misses stay within 3 per 9 chord
-    is_virtual_fc = (clr >= 4) and (vfc_allowed_misses > 0) and (raw_misses <= vfc_allowed_misses)
+    # virtual fc on any lamp when misses stay within 3 per 9 chord
+    is_virtual_fc = (clr >= 1) and (vfc_allowed_misses > 0) and (raw_misses <= vfc_allowed_misses)
 
     if clr == 8 or is_virtual_fc:
         raw_clear_mult = fc_mult(acc)
@@ -1320,14 +1324,18 @@ def evaluate_scores(score_db, meta, levels, insane_q_tags, chart_cache=None):
     else:
         miss_bad_expr = "0"
 
-    sql_query = f"SELECT sha256,clear,epg,lpg,egr,lgr,notes,{miss_bad_expr},{date_col} FROM score WHERE clear>=1"
+    # fetch good counts to detect unplayed notes on early quits
+    has_good_cols = ("egd" in scols) and ("lgd" in scols)
+    good_expr = "COALESCE(egd,0)+COALESCE(lgd,0)" if has_good_cols else "0"
+
+    sql_query = f"SELECT sha256,clear,epg,lpg,egr,lgr,{good_expr},notes,{miss_bad_expr},{date_col} FROM score WHERE clear>=1"
     cur.execute(sql_query)
     score_rows = cur.fetchall()
 
     # score every played song and find your most recent play
-    for sha, clr, epg, lpg, egr, lgr, sn, misses, dt in score_rows:
+    for sha, clr, epg, lpg, egr, lgr, good, sn, misses, dt in score_rows:
         clean_sha = sha.lower()
-        scored = score_chart(clean_sha, clr, epg, lpg, egr, lgr, sn, misses, meta, levels, insane_q_tags, chart_cache)
+        scored = score_chart(clean_sha, clr, epg, lpg, egr, lgr, sn, misses, meta, levels, insane_q_tags, chart_cache, good)
         if scored is None:
             continue
 
