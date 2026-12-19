@@ -289,6 +289,12 @@ def write_html(player_name, total, skill_str, all_plays, best_scores, note_count
     tbody tr:hover td {{ background-color: {THEME["bg_hover"]} !important; color: {THEME["text_hover"]}; }}
     .est {{ color: {THEME["text_estimated"]}; }}
     tbody tr.empty td {{ color: {THEME["text_muted"]}; font-style: italic; }}
+    td.title {{ background-size: cover; background-position: center; background-repeat: no-repeat; min-width: 240px; max-width: 340px; }}
+    td.ban {{ width: 165px; text-align: center; padding: 6px 10px; }}
+    td.ban img, .noban {{ width: 150px; height: 40px; object-fit: cover; object-position: center; border-radius: 4px; border: 1px solid {THEME["border_main"]}; background: #000000; display: block; margin: auto; }}
+    tbody tr.extra {{ display: none; }}
+    tbody.all tr.extra {{ display: table-row; }}
+    .mw {{ margin-top: 16px; text-align: center; }}
     .rt {{ font-size: 32px; font-weight: 700; color: {THEME["text_primary"]}; }}
     .sk {{ font-size: 20px; font-weight: 700; color: {THEME["text_secondary"]}; margin-left: 14px; }}
     #mb {{ background: {THEME["bg_panel"]}; color: {THEME["text_primary"]}; border: 1px solid {THEME["border_main"]}; padding: 12px 24px; font-size: 16px; font-weight: 700; border-radius: 8px; cursor: pointer; }}
