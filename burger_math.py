@@ -7,72 +7,31 @@ import re
 import urllib.parse
 import math
 
-# using beatoraja 0.8.8 java with full sdk
-# CONSTANTS
-# color
-THEME = {
-    "bg_main": "#000000",          # main page and overlay background
-    "bg_panel": "#000000",         # primary panel, table cell, and button fill
-    "bg_panel_alt": "#120f06",     # alternating column and subheader fill
-    "bg_hover": "#2b220a",         # row highlight when hovering with mouse
-    "bg_btn_hover": "#241c08",     # button highlight when hovering
-    "bg_header_hover": "#33280c",  # column header highlight when hovering
-    "border_main": "#ffd700",      # outer borders and main outlines
-    "border_subtle": "#33290e",    # inner grid lines
-    "text_primary": "#ffd700",     # main headings, totals, and active labels
-    "text_secondary": "#f5f5f5",   # standard body text and secondary labels
-    "text_hover": "#fff3b0",       # bright text when hovering over a row
-    "text_estimated": "#ffae00",   # text color for unranked/estimated levels
-    "text_muted": "#6e6244",       # dimmed text for empty unweighted slots
-    "danger_fg": "#ffffff",        # close button text on hover
-    "danger_bg": "#7f1d1d"         # close button fill on hover
+# folder where this script sits
+DIR = os.path.dirname(os.path.abspath(__file__))
+
+# basic settings for the math
+DECAY = 0.95       # each lower score counts 5% less
+TOP_N = 200        # only count your best 200 plays
+SHOW_N = 20        # show top 20 plays in console
+UNIT = "🍔"        # icon shown next to score numbers
+
+# base clear multipliers (fc changes with accuracy later)
+BASE_CLEAR_MULT = {
+    1: 1.00, 2: 1.00, 3: 1.00, 4: 1.00, 5: 1.00,
+    6: 1.00, 7: 1.00, 8: 1.25, 9: 1.325, 10: 1.40
 }
 
-# folder paths and file names
-DIR = os.path.dirname(os.path.abspath(__file__))
-PLAYER_FOLDER_NAME = "player"
-SCORE_DB_NAME = "score.db"
-PLAYER_DB_NAME = "player.db"
-PLAYER_CONFIG_NAME = "config_player.json"
-SONG_DB_NAME = "songdata.db"
-TABLE_FOLDER_NAME = "table"
-DEFAULT_TABLE_FILE = "default.json"
-DEFAULT_PLAYER_FOLDER = "player1"
-
-# main rating settings
-DECAY = 0.95                   # each lower rank multiplies score weight by 0.95
-TOP_N = 200                    # only your top 200 scores count toward total rating
-SHOW_N = 20                    # how many top scores to show in the terminal
-UNIT = "🍔"                    # icon shown next to rating numbers
-BASE_BURGER_SCORE = 400.0      # starting burger value for a level 45 FC at 90% accuracy
-BASE_ACCURACY = 0.90           # reference accuracy (90%)
-ACCURACY_EXPONENT = 3.25        # how much higher accuracy boosts burger points
-SKILL_ACC_EXPONENT = 0.40      # how much accuracy affects your skill level number
-SKILL_CLEAR_EXPONENT = 0.05    # how much clear lamps affect your skill level number
-CLEAR_DIVISOR = 1.25           # makes a regular full combo equal 1.00x
-
-# accuracy full combo bonus thresholds
-FC_ACC_LOW = 0.70
-FC_ACC_MID = 0.90
-FC_ACC_HIGH = 1.00
-FC_MULT_LOW = 1.10
-FC_MULT_MID = 1.25
-FC_MULT_HIGH = 1.40
-
-# bonus multipliers for perfect and max clears (FC uses accuracy scaling)
-CLEAR_MULT = {9: 1.30, 10: 1.35}
-DEFAULT_CLEAR_MULT = 1.0
-
-# short 2-letter tags for terminal display
+# 2-letter tags for console text
 FC_TAG = {8: "FC", 9: "PF", 10: "MX"}
 
-# full clear lamp names for the html table
+# full lamp names for the web table
 LAMPS = {
     1: "FAIL", 2: "A-EZ", 3: "L-AS", 4: "EASY", 5: "NORM",
     6: "HARD", 7: "EX-H", 8: "FC", 9: "PERF", 10: "MAX"
 }
 
-# maps song channel codes to the 9 pop'n music button columns (0 to 8)
+# maps chart channels to the 9 buttons (0 to 8)
 PMS_COL = {
     "11": 0, "12": 1, "13": 2, "14": 3, "15": 4,
     "18": 5, "19": 6, "16": 7, "17": 8,
@@ -81,235 +40,64 @@ PMS_COL = {
     "58": 5, "59": 6, "56": 7, "57": 8,
     "62": 5, "63": 6, "64": 7, "65": 8
 }
-NUM_PMS_BUTTONS = 9
-EXPECTED_MISS_MIN_CHORD = 8    # impossible chord = expected miss
-MAX_PLAYABLE_CHORD_NOTES = 4   # max buttons reachable at once with two hands
-VIRTUAL_FC_MISS_RATIO = 0.65   # 65 percent of expected miss notes per chord
 
-# difficulty table prefixes and text tags
-INSANE_PREFIXES = ("●", "発狂", "P●", "p●")
-NORMAL_PREFIXES = ("lv", "Lv", "LV", "Ｌｖ", "○", "PLv", "Plv")
-INSANE_KEYWORD = "insane"
-INSANE_KANJI = "発狂"
-PMS_KEYWORD = "pms"
+# color (black, gold, and white)
+THEME = {
+    "bg_main": "#000000",          # main page and overlay background
+    "bg_panel": "#0a0a0a",         # primary panel, table cell, and button fill
+    "bg_panel_alt": "#14120a",     # alternating column and subheader fill
+    "bg_hover": "#2b240c",         # row highlight when hovering with mouse
+    "bg_btn_hover": "#241e09",     # button highlight when hovering
+    "bg_header_hover": "#362d0f",  # column header highlight when hovering
+    "border_main": "#ffd700",      # outer borders and main outlines
+    "border_subtle": "#3d3310",    # inner grid lines
+    "text_primary": "#ffd700",     # main headings, totals, and active labels
+    "text_secondary": "#ffffff",   # standard body text and secondary labels
+    "text_hover": "#fff5cc",       # bright text when hovering over a row
+    "text_estimated": "#ffae00",   # text color for unranked/estimated levels
+    "text_muted": "#8a7938",       # dimmed text for empty unweighted slots
+    "danger_fg": "#ffffff",        # close button text on hover
+    "danger_bg": "#7f1d1d"         # close button fill on hover
+}
 
-# unnumbered folder difficulty ranges: (prefix, lowest level, highest level, folder type)
-UNNUMBERED_TABLE_RANGES = (
-    ("★★", 49.0, 65.0, "bms"),
-    ("★", 42.0, 58.0, "bms"),
-    ("st", 47.5, 62.0, "bms"),
-    ("sl", 42.0, 52.0, "bms"),
-    ("▽", 25.0, 46.0, "bms")
-)
-
-# numbered non-pop'n table conversion numbers: (prefix, base level, step per level)
-NUMBERED_TABLE_FORMULAS = (
-    ("★★", 49.0, 0.40),
-    ("★", 42.0, 0.45),
-    ("st", 47.5, 0.50),
-    ("sl", 42.0, 0.45),
-    ("▽", 25.0, 1.40)
-)
-
-# magic numbers yay
-# insane pop'n curve numbers (turns P●1..25 into pop'n level numbers)
-INSANE_BASE_LEVEL = 45.2
-INSANE_LINEAR_MULT = 0.60
-INSANE_QUAD_MULT = 0.011
-INSANE_PLUS_OFFSET = 0.4
-
-# normal pop'n table numbers
-NORMAL_MAX_BASE = 52.0
-NORMAL_PLUS_OFFSET = 0.25
-
-# pattern difficulty guessing numbers
-MIN_DIFFICULTY = 1.0
-PEAK_DENSITY_SCALE = 0.85
-LOW_TPS_THRESHOLD = 5.0
-LOW_TPS_BASE = 2.0
-LOW_TPS_SPAN = 22.4
-HIGH_TPS_BASE = 19.2
-HIGH_TPS_EXPONENT = 1.18
-HIGH_TPS_MULT = 0.78
-STAMINA_MIN_SECONDS = 110.0
-STAMINA_RAMP_SECONDS = 80.0
-STAMINA_MAX_BONUS = 0.24
-JACK_RATE_MULT = 1.4
-JACK_MAX_BONUS = 1.8
-
-# "unranked" song blending numbers
-PLAYLEVEL_COMPRESS_START = 45.5
-PLAYLEVEL_COMPRESS_MULT = 0.55
-SMALL_SCALE_THRESHOLD = 12
-SMALL_SCALE_BASE = 20.0
-SMALL_SCALE_MULT = 2.2
-STATED_LEVEL_WEIGHT = 0.68
-PATTERN_LEVEL_WEIGHT = 0.32
-
-# difficulty curve numbers
-CURVE_LOW_MAX = 40.0
-CURVE_LOW_EXPONENT = 2.1
-CURVE_MID_MAX = 45.0
-CURVE_MID_BASE = 1.135
-CURVE_HIGH_BASE = 1.26
-
-# song length multiplier numbers
-LEN_BONUS_START_SEC = 120.0
-LEN_MID_END_SEC = 270.0
-LEN_MID_SPAN_SEC = 150.0
-LEN_MID_MAX_BONUS = 0.25
-LEN_LONG_BASE_MULT = 1.25
-LEN_LONG_SPAN_SEC = 3330.0
-LEN_LONG_MAX_BONUS = 0.75
-LEN_MAX_MULT = 2.0
-
-# miss and bad penalty numbers
-MISS_FREE_RATIO = 0.13
-MISS_PENALTY_MULT = 2.2
-MISS_PENALTY_EXPONENT = 1.3
-MISS_MIN_MULT = 0.50
-
-# html display font size numbers
-FONT_DEFAULT_PX = 17.0
-FONT_MIN_PX = 13.0
-FONT_SPAN_PX = 11.0
-FONT_EXPONENT = 0.85
-
-# chart file reading numbers
-DEFAULT_BPM = 130.0
-MIN_SAFE_BPM = 1.0
-SECONDS_PER_MINUTE = 60.0
-BEATS_PER_MEASURE = 4.0
-STOP_TICKS_PER_MEASURE = 192.0
-MAX_NOTE_GAP_SEC = 7.0
-BPM_SHIFT_MIN_DIFF = 10.0
-BPM_SHIFT_MIN_RATIO = 1.15
-STANDARD_MEASURE_LENGTHS = (0.25, 0.5, 1.0, 2.0, 4.0, 0.1875, 0.375, 0.75, 1.5, 3.0)
-METER_TOLERANCE = 0.005
-METER_CHANGE_MIN_DIFF = 0.02
-
-# gimmick, long note, wide chord, and tap speed numbers
-GIMMICK_SPREAD_MULT = 0.70
-GIMMICK_SPREAD_MAX = 1.8
-GIMMICK_STOP_WEIGHT = 1.5
-GIMMICK_EVENT_MULT = 0.06
-GIMMICK_RATE_MULT = 0.08
-GIMMICK_SHIFT_MAX = 1.8
-GIMMICK_ODD_MULT = 1.2
-GIMMICK_CHANGE_MULT = 0.05
-GIMMICK_METER_MAX = 1.2
-GIMMICK_TOTAL_MAX = 4.5
-
-LN_END_HIT_WEIGHT = 0.75
-LN_HELD_STRAIN_MULT = 0.28
-LN_RATIO_MULT = 2.2
-LN_MULTI_HOLD_MULT = 3.5
-LN_MAX_BONUS = 2.8
-LN_TICK_STEP_SEC = 0.25
-LN_TICK_WEIGHT = 0.55
-
-WIDE_MIN_BUTTON_SPAN = 7
-WIDE_MIN_CHORD_NOTES = 4
-WIDE_RATE_MULT = 0.65
-WIDE_MAX_BONUS = 1.5
-FORCED_ONE_HAND_MIN_NOTES = 5  # 5 plus notes force one hand
-FORCED_ONE_HAND_WEIGHT = 3.0   # extra weight for 1 hand chord
-
-TAP_WEIGHT_POWER = 0.48
-TPS_WINDOW_SEC = 1.0
-TPS_P70_INDEX = 0.70
-TPS_P90_INDEX = 0.90
-TPS_P70_WEIGHT = 0.55
-TPS_P90_WEIGHT = 0.45
-
-JACK_MIN_GAP_SEC = 0.02
-JACK_MAX_GAP_SEC = 0.16
-
-# multi-table averaging and table adjustment numbers
-TABLE_CLOSE_RANGE = 2.0
-TABLE_MAX_TAGS_SHOWN = 2
-TABLE_PAT_DELTA_MULT = 0.14
-TABLE_PAT_DELTA_MAX = 1.2
-SPEC_LN_THRESHOLD = 0.6
-SPEC_LN_MULT = 0.35
-SPEC_GIMMICK_THRESHOLD = 0.5
-SPEC_GIMMICK_MULT = 0.30
-SPEC_WIDE_THRESHOLD = 0.3
-SPEC_WIDE_MULT = 0.35
-SPEC_JACK_THRESHOLD = 0.25
-SPEC_JACK_MULT = 0.60
-SPEC_BONUS_MAX = 1.0
-
-# special folder multipliers
-SPECIAL_LN_MULT = 1.35
-SPECIAL_GIMMICK_MULT = 1.25
-
-def curve(d):
-    # steep curve so harder songs give way more burgers
-    if d <= CURVE_LOW_MAX:
-        low_ratio = d / CURVE_LOW_MAX
-        low_val = low_ratio ** CURVE_LOW_EXPONENT
-        return low_val
-    if d <= CURVE_MID_MAX:
-        mid_steps = d - CURVE_LOW_MAX
-        mid_val = CURVE_MID_BASE ** mid_steps
-        return mid_val
-    mid_cap = CURVE_MID_BASE ** (CURVE_MID_MAX - CURVE_LOW_MAX)
-    high_steps = d - CURVE_MID_MAX
-    high_growth = CURVE_HIGH_BASE ** high_steps
-    high_val = mid_cap * high_growth
-    return high_val
-
-# starting curve value at level 45 (400 burgers 90% fc)
-NORM_45 = curve(CURVE_MID_MAX)
-
-# player and folder finder
 
 def get_player():
-    # find which player folder has the most plays in score.db
-    best_dir = DEFAULT_PLAYER_FOLDER
+    # find the player folder with the most saved scores
+    best_dir = "player1"
     best_cnt = -1
-    pattern = os.path.join(DIR, PLAYER_FOLDER_NAME, "*", SCORE_DB_NAME)
-    db_files = glob.glob(pattern)
-
-    for db_path in db_files:
+    pattern = os.path.join(DIR, "player", "*", "score.db")
+    for db in glob.glob(pattern):
         try:
-            conn = sqlite3.connect(db_path)
+            conn = sqlite3.connect(db)
             cur = conn.cursor()
             cur.execute("SELECT COUNT(*) FROM score")
             row = cur.fetchone()
             cnt = row[0]
             conn.close()
-
             if cnt > best_cnt:
                 best_cnt = cnt
-                parent_folder = os.path.dirname(db_path)
-                best_dir = os.path.basename(parent_folder)
+                best_dir = os.path.basename(os.path.dirname(db))
         except Exception:
             pass
 
-    # build paths to the winning player's folder and config files
-    player_dir = os.path.join(DIR, PLAYER_FOLDER_NAME, best_dir)
-    display_name = best_dir
-    cfg_path = os.path.join(player_dir, PLAYER_CONFIG_NAME)
-
-    # try reading the player's actual display name from config_player.json
+    # check config_player.json for the player name
+    p_dir = os.path.join(DIR, "player", best_dir)
+    name = best_dir
+    cfg_path = os.path.join(p_dir, "config_player.json")
     if os.path.exists(cfg_path):
         try:
-            cfg_file = open(cfg_path, "r", encoding="utf-8", errors="ignore")
-            cfg_data = json.load(cfg_file)
-            cfg_file.close()
-
-            if isinstance(cfg_data, dict):
-                raw_name = str(cfg_data.get("name", ""))
-                clean_name = raw_name.strip()
-                if clean_name != "":
-                    return best_dir, clean_name
+            f = open(cfg_path, "r", encoding="utf-8", errors="ignore")
+            data = json.load(f)
+            f.close()
+            if isinstance(data, dict):
+                raw_name = str(data.get("name", "")).strip()
+                if raw_name != "":
+                    return best_dir, raw_name
         except Exception:
             pass
 
-    # if not found in json, try reading the name from player.db
-    pdb_path = os.path.join(player_dir, PLAYER_DB_NAME)
+    # check player.db if json had no name
+    pdb_path = os.path.join(p_dir, "player.db")
     if os.path.exists(pdb_path):
         try:
             conn = sqlite3.connect(pdb_path)
@@ -317,43 +105,27 @@ def get_player():
             cur.execute("SELECT name FROM player LIMIT 1")
             row = cur.fetchone()
             conn.close()
-
             if row is not None:
-                raw_name = str(row[0])
-                clean_name = raw_name.strip()
-                if clean_name != "":
-                    return best_dir, clean_name
+                raw_name = str(row[0]).strip()
+                if raw_name != "":
+                    return best_dir, raw_name
         except Exception:
             pass
 
-    return best_dir, display_name
-
-# difficulty table
+    return best_dir, name
 
 def get_diff(sym, lvl, name=""):
-    # join symbol and level text to figure out which table type this is
-    raw_comb = sym + lvl
-    comb = raw_comb.strip()
-    lower_name = name.lower()
+    # turn table level text into a real number
+    comb = (sym + lvl).strip()
+    is_insane = comb.startswith(("●", "発狂", "P●", "p●")) or "insane" in name.lower() or "発狂" in name
+    is_normal = comb.startswith(("lv", "Lv", "LV", "Ｌｖ", "○", "PLv", "Plv")) or "pms" in name.lower()
 
-    is_insane_prefix = comb.startswith(INSANE_PREFIXES)
-    is_insane_word = INSANE_KEYWORD in lower_name
-    is_insane_kanji = INSANE_KANJI in name
-    is_insane = is_insane_prefix or is_insane_word or is_insane_kanji
-
-    is_normal_prefix = comb.startswith(NORMAL_PREFIXES)
-    is_normal_word = PMS_KEYWORD in lower_name
-    is_normal = is_normal_prefix or is_normal_word
-
-    # pull out only digits and decimal points from the level text
     nums = ""
-    for ch in lvl:
-        is_digit = ch.isdigit()
-        is_dot = (ch == ".")
-        if is_digit or is_dot:
-            nums = nums + ch
+    for c in lvl:
+        if c.isdigit() or c == ".":
+            nums = nums + c
 
-    # handle folders without numbers like P●?, P●◆, P●~, or st?
+    # handle special folders with no numbers
     if nums == "":
         if is_insane:
             if "?" in lvl:
@@ -363,7 +135,6 @@ def get_diff(sym, lvl, name=""):
             if "~" in lvl or "～" in lvl:
                 return ("est", 46.5, 63.0, "soflan")
             return ("est", 46.0, 62.0, "eval")
-
         if is_normal:
             if "◆" in lvl:
                 return ("est", 28.0, 45.5, "ln")
@@ -371,370 +142,290 @@ def get_diff(sym, lvl, name=""):
                 return ("est", 26.0, 45.5, "soflan")
             return ("est", 1.0, 45.5, "normal")
 
-        for prefix, lo_val, hi_val, folder_kind in UNNUMBERED_TABLE_RANGES:
-            if comb.startswith(prefix):
-                return ("est", lo_val, hi_val, folder_kind)
-
+        unnum_prefixes = (
+            ("★★", 49.0, 65.0, "bms"),
+            ("★", 42.0, 58.0, "bms"),
+            ("st", 47.5, 62.0, "bms"),
+            ("sl", 42.0, 52.0, "bms"),
+            ("▽", 25.0, 46.0, "bms")
+        )
+        for p, lo, hi, kind in unnum_prefixes:
+            if comb.startswith(p):
+                return ("est", lo, hi, kind)
         return None
 
-    # turn the pulled-out digits into a decimal number
     val = float(nums)
     has_plus = "+" in lvl
 
-    # turn insane pop'n levels (P●1 to P●25+) into pop'n scale numbers
     if is_insane:
-        plus_add = INSANE_PLUS_OFFSET if has_plus else 0.0
-        tier = val + plus_add
-        linear_part = INSANE_LINEAR_MULT * tier
-        quad_part = INSANE_QUAD_MULT * (tier ** 2)
-        insane_level = INSANE_BASE_LEVEL + linear_part + quad_part
-        return insane_level
+        t = val + (0.4 if has_plus else 0.0)
+        return 45.2 + 0.60 * t + 0.011 * (t ** 2)
 
-    # turn normal pop'n levels (PLv1 to PLv50+) into pop'n scale numbers
     if is_normal:
-        base_level = min(val, NORMAL_MAX_BASE)
-        plus_add = NORMAL_PLUS_OFFSET if has_plus else 0.0
-        normal_level = base_level + plus_add
-        return normal_level
+        base = min(val, 50.0)
+        return base + (0.25 if has_plus else 0.0)
 
-    # turn standard bms tables (★, ★★, sl, st, ▽) into pop'n scale numbers
-    for prefix, base_val, step_mult in NUMBERED_TABLE_FORMULAS:
-        if comb.startswith(prefix):
-            converted_level = base_val + (val * step_mult)
-            return converted_level
+    prefixes = (
+        ("★★", 49.0, 0.40),
+        ("★", 42.0, 0.45),
+        ("st", 47.5, 0.50),
+        ("sl", 42.0, 0.45),
+        ("▽", 25.0, 1.40)
+    )
+    for p, b, m in prefixes:
+        if comb.startswith(p):
+            return b + val * m
 
     return None
 
-# pattern level convert
-
 def calc_pattern_diff(notes, lsec, peak=0.0, p95_tps=0.0, jack_rate=0.0, gimmick_bonus=0.0, ln_bonus=0.0, wide_bonus=0.0):
-    # pick the best available taps-per-second speed number
+    # guess how hard the notes are to hit
     if p95_tps > 0:
-        eff_tps = p95_tps
+        eff = p95_tps
     elif peak > 0:
-        eff_tps = peak * PEAK_DENSITY_SCALE
+        eff = peak * 0.85
     elif lsec > 0:
-        eff_tps = notes / lsec
+        eff = notes / lsec
     else:
-        eff_tps = 0.0
+        eff = 0.0
 
-    if eff_tps <= 0:
-        return MIN_DIFFICULTY
+    if eff <= 0:
+        return 1.0
 
-    # turn taps-per-second into a starting pop'n level number
-    if eff_tps < LOW_TPS_THRESHOLD:
-        tps_ratio = eff_tps / LOW_TPS_THRESHOLD
-        base_diff = LOW_TPS_BASE + (tps_ratio * LOW_TPS_SPAN)
+    if eff < 5.0:
+        base = 2.0 + (eff / 5.0) * 22.4
     else:
-        tps_curve = (eff_tps ** HIGH_TPS_EXPONENT) * HIGH_TPS_MULT
-        base_diff = HIGH_TPS_BASE + tps_curve
+        base = 19.2 + (eff ** 1.18) * 0.78
 
-    # add a stamina boost for songs longer than 110 seconds
     if lsec > 0:
-        over_sec = lsec - STAMINA_MIN_SECONDS
-        stam_ratio = over_sec / STAMINA_RAMP_SECONDS
-        if stam_ratio < 0.0:
-            stam_ratio = 0.0
-        if stam_ratio > 1.0:
-            stam_ratio = 1.0
-        stamina_mult = 1.0 + (STAMINA_MAX_BONUS * stam_ratio)
+        ratio = (lsec - 110.0) / 80.0
+        if ratio < 0.0:
+            ratio = 0.0
+        if ratio > 1.0:
+            ratio = 1.0
+        stam = 1.0 + 0.24 * ratio
     else:
-        stamina_mult = 1.0
+        stam = 1.0
 
-    # cap the fast repeat-hit bonus and add all pattern extras together
-    raw_jack_bonus = jack_rate * JACK_RATE_MULT
-    jack_bonus = min(raw_jack_bonus, JACK_MAX_BONUS)
-
-    stamina_base = base_diff * stamina_mult
-    total_diff = stamina_base + jack_bonus + gimmick_bonus + ln_bonus + wide_bonus
-    return total_diff
+    jack_bonus = min(jack_rate * 1.4, 1.8)
+    return (base * stam) + jack_bonus + gimmick_bonus + ln_bonus + wide_bonus
 
 def est_diff(lvl, notes, lsec, peak=0.0, p95_tps=0.0, jack_rate=0.0, gimmick_bonus=0.0, ln_bonus=0.0, wide_bonus=0.0):
-    # get the button-pattern difficulty first
-    pat_diff = calc_pattern_diff(notes, lsec, peak, p95_tps, jack_rate, gimmick_bonus, ln_bonus, wide_bonus)
-
-    # mix the song's header level (68%) with button-pattern analysis (32%)
+    # mix the chart header level with our speed guess
+    pat = calc_pattern_diff(notes, lsec, peak, p95_tps, jack_rate, gimmick_bonus, ln_bonus, wide_bonus)
     if lvl and lvl > 0:
-        if lvl > PLAYLEVEL_COMPRESS_START:
-            # gently tone down header levels above 45.5
-            excess_lvl = float(lvl) - PLAYLEVEL_COMPRESS_START
-            stated_diff = PLAYLEVEL_COMPRESS_START + (excess_lvl * PLAYLEVEL_COMPRESS_MULT)
-        elif lvl > SMALL_SCALE_THRESHOLD:
-            stated_diff = float(lvl)
+        if lvl > 12:
+            ld = float(lvl)
         else:
-            # turn 1-12 scale numbers into 1-50 pop'n scale numbers
-            stated_diff = SMALL_SCALE_BASE + (lvl * SMALL_SCALE_MULT)
-
-        weighted_stated = stated_diff * STATED_LEVEL_WEIGHT
-        weighted_pattern = pat_diff * PATTERN_LEVEL_WEIGHT
-        result = weighted_stated + weighted_pattern
+            ld = 20.0 + lvl * 2.2
+        result = (ld * 0.68) + (pat * 0.32)
     else:
-        result = pat_diff
+        result = pat
 
-    if result < MIN_DIFFICULTY:
-        result = MIN_DIFFICULTY
-
+    if result < 1.0:
+        result = 1.0
+    if result > 58.0:
+        result = 58.0
     return result
 
-# score, display
-
-def fc_mult(acc):
-    # full combo bonus from 1.10x at 70% to 1.25x at 90% then 1.40x at 100% acc
-    if acc <= FC_ACC_LOW:
-        return FC_MULT_LOW
-
-    if acc <= FC_ACC_MID:
-        acc_span = FC_ACC_MID - FC_ACC_LOW
-        mult_span = FC_MULT_MID - FC_MULT_LOW
-        ratio = (acc - FC_ACC_LOW) / acc_span
-        return FC_MULT_LOW + (ratio * mult_span)
-
-    if acc >= FC_ACC_HIGH:
-        return FC_MULT_HIGH
-
-    acc_span = FC_ACC_HIGH - FC_ACC_MID
-    mult_span = FC_MULT_HIGH - FC_MULT_MID
-    ratio = (acc - FC_ACC_MID) / acc_span
-    return FC_MULT_MID + (ratio * mult_span)
-
 def format_skill_lv(d, short=False):
-    # format level number into "lv42.5" or "lv48.0 (●3.2)" if above 45.5
-    if d <= PLAYLEVEL_COMPRESS_START:
+    # turn a number into text like lv42.5 or lv48.0 (●3.2)
+    if d <= 45.5:
         return f"lv{d:.1f}"
-
-    # reverse the insane curve math to find the matching P● level
-    diff_above_base = d - INSANE_BASE_LEVEL
-    discriminant = (INSANE_LINEAR_MULT ** 2) + (4.0 * INSANE_QUAD_MULT * diff_above_base)
-    if discriminant < 0.0:
-        discriminant = 0.0
-
-    sqrt_val = discriminant ** 0.5
-    numerator = (-INSANE_LINEAR_MULT) + sqrt_val
-    denominator = 2.0 * INSANE_QUAD_MULT
-    insane_tier = numerator / denominator
-
-    if insane_tier < MIN_DIFFICULTY:
-        insane_tier = MIN_DIFFICULTY
-
+    inside = 0.36 + 0.044 * (d - 45.2)
+    if inside < 0.0:
+        inside = 0.0
+    t = (-0.60 + (inside ** 0.5)) / 0.022
+    if t < 1.0:
+        t = 1.0
     if short:
-        return f"●{insane_tier:.1f}"
-    return f"lv{d:.1f} (●{insane_tier:.1f})"
+        return f"●{t:.1f}"
+    return f"lv{d:.1f} (●{t:.1f})"
+
+def curve(d):
+    # curve so harder songs give way more burgers
+    if d <= 40.0:
+        return (d / 40.0) ** 2.1
+    if d <= 45.0:
+        return 1.135 ** (d - 40.0)
+    return (1.135 ** 5.0) * (1.26 ** (d - 45.0))
+
+# baseline curve value at level 45
+NORM_45 = curve(45.0)
 
 def len_mult(s):
-    # give songs over 2 minutes long up to a 2x burger bonus at 1 hour
-    if not s or s <= LEN_BONUS_START_SEC:
+    # give extra burgers if the song is over 2 minutes
+    if not s or s <= 120:
         return 1.0
-
-    if s <= LEN_MID_END_SEC:
-        extra_sec = s - LEN_BONUS_START_SEC
-        mid_ratio = extra_sec / LEN_MID_SPAN_SEC
-        mid_mult = 1.0 + (LEN_MID_MAX_BONUS * mid_ratio)
-        return mid_mult
-
-    extra_long_sec = s - LEN_MID_END_SEC
-    long_ratio = extra_long_sec / LEN_LONG_SPAN_SEC
-    raw_long_mult = LEN_LONG_BASE_MULT + (LEN_LONG_MAX_BONUS * long_ratio)
-    capped_mult = min(LEN_MAX_MULT, raw_long_mult)
-    return capped_mult
+    if s <= 270:
+        return 1.0 + 0.25 * ((s - 120) / 150.0)
+    val = 1.25 + 0.75 * ((s - 270) / 3330.0)
+    return min(2.0, val)
 
 def miss_mult(misses, notes):
-    # no extra penalty if misses + bads are 13% or less of total notes
+    # cut burgers if misses go over 13% of total notes
     if not notes or notes <= 0:
         return 1.0
-
-    miss_rate = misses / notes
-    if miss_rate <= MISS_FREE_RATIO:
+    rate = misses / notes
+    if rate <= 0.13:
         return 1.0
+    penalty = 1.0 - 2.2 * ((rate - 0.13) ** 1.3)
+    if penalty < 0.50:
+        return 0.50
+    return penalty
 
-    # lower burger points smoothly down to a 0.50x minimum
-    excess_rate = miss_rate - MISS_FREE_RATIO
-    penalty_drop = MISS_PENALTY_MULT * (excess_rate ** MISS_PENALTY_EXPONENT)
-    final_mult = 1.0 - penalty_drop
-
-    if final_mult < MISS_MIN_MULT:
-        final_mult = MISS_MIN_MULT
-
-    return final_mult
+def get_clear_mult(clr, acc, is_vfc=False):
+    # scale fc bonus with accuracy; 100%+ v-fc matches true max (1.40x)
+    eff_clr = 8 if (is_vfc and clr < 8) else clr
+    if eff_clr == 10:
+        return 1.40
+    if eff_clr == 9:
+        return 1.325
+    if eff_clr == 8:
+        if is_vfc and acc >= 1.0:
+            return 1.40
+        clamped_acc = min(max(acc, 0.70), 1.00)
+        return 1.25 + (clamped_acc - 0.90) * 0.75
+    return BASE_CLEAR_MULT.get(eff_clr, 1.0)
 
 def burger_px(val, max_v, min_v):
-    # pick html font size between 13px and 24px based on burger points
+    # make bigger burger numbers use a bigger font size
     if max_v <= min_v:
-        return FONT_DEFAULT_PX
-
-    val_span = max_v - min_v
-    ratio = (val - min_v) / val_span
+        return 17.0
+    ratio = (val - min_v) / (max_v - min_v)
     if ratio < 0.0:
         ratio = 0.0
     if ratio > 1.0:
         ratio = 1.0
-
-    scaled_ratio = ratio ** FONT_EXPONENT
-    font_px = FONT_MIN_PX + (scaled_ratio * FONT_SPAN_PX)
-    return font_px
+    return 13.0 + (ratio ** 0.85) * 11.0
 
 def resolve_img(cdir, rel):
-    # turn a local banner image path into a file:/// web link
+    # turn a local image path into a browser file url
     if not rel:
         return ""
-
-    stripped_rel = rel.strip()
-    clean_rel = stripped_rel.strip('"')
-    candidate_path = os.path.join(cdir, clean_rel)
-
-    if os.path.exists(candidate_path):
-        abs_path = os.path.abspath(candidate_path)
-        slash_path = abs_path.replace("\\", "/")
-        encoded_path = urllib.parse.quote(slash_path)
-        file_uri = "file:///" + encoded_path
-        return file_uri
-
+    clean = rel.strip().strip('"')
+    cand = os.path.join(cdir, clean)
+    if os.path.exists(cand):
+        full = os.path.abspath(cand).replace("\\", "/")
+        return "file:///" + urllib.parse.quote(full)
     return ""
 
 def is_awkward_meter(mlen):
-    # check if a measure length is unusual (not normal 4/4 or 3/4 style timing)
+    # check if a measure uses a weird time signature
     if mlen <= 0:
         return False
-
-    for std_len in STANDARD_MEASURE_LENGTHS:
-        diff = abs(mlen - std_len)
-        if diff < METER_TOLERANCE:
+    standard_lengths = (
+        0.25, 0.5, 1.0, 2.0, 4.0,
+        0.1875, 0.375, 0.75, 1.5, 3.0
+    )
+    for std in standard_lengths:
+        if abs(mlen - std) < 0.005:
             return False
-
     return True
 
-# bms and pms file reading
-
 def get_chart_info(path, fallback, banner_db=None):
-    # make sure the song file exists on disk
+    # read the .bms/.pms file to get song length, speed, and hard chords
     if not path:
-        return fallback, "", 0.0, 0.0, 0.0, 0.0, 0.0, 0, 0
+        return fallback, "", 0.0, 0.0, 0.0, 0.0, 0.0, 0
 
-    is_abs = os.path.isabs(path)
-    full_path = path if is_abs else os.path.join(DIR, path)
-    if not os.path.exists(full_path):
-        return fallback, "", 0.0, 0.0, 0.0, 0.0, 0.0, 0, 0
+    fp = path if os.path.isabs(path) else os.path.join(DIR, path)
+    if not os.path.exists(fp):
+        return fallback, "", 0.0, 0.0, 0.0, 0.0, 0.0, 0
 
-    chart_dir = os.path.dirname(full_path)
-    banner_uri = resolve_img(chart_dir, banner_db)
+    cdir = os.path.dirname(fp)
+    b_uri = resolve_img(cdir, banner_db)
 
     try:
-        # read raw file bytes and turn them into readable text
-        chart_file = open(full_path, "rb")
-        raw_bytes = chart_file.read()
-        chart_file.close()
+        f = open(fp, "rb")
+        raw = f.read()
+        f.close()
 
         text = ""
-        encodings = ("cp932", "utf-8", "latin-1")
-        for enc in encodings:
+        for enc in ("cp932", "utf-8", "latin-1"):
             try:
-                text = raw_bytes.decode(enc)
+                text = raw.decode(enc)
                 break
             except UnicodeDecodeError:
                 pass
 
-        # create storage for headers, bpm tables, stops, measure sizes, and events
-        bpm = DEFAULT_BPM
+        bpm = 130.0
         lnobj = ""
-        bpm_defs = dict()
-        stop_defs = dict()
-        meas_lengths = dict()
-        events = list()
+        b_defs = dict()
+        s_defs = dict()
+        m_len = dict()
+        evs = list()
 
-        lines = text.splitlines()
-        for raw_line in lines:
-            line = raw_line.strip()
-            if not line.startswith("#"):
+        for ln in text.splitlines():
+            ln = ln.strip()
+            if not ln.startswith("#"):
                 continue
+            up = ln.upper()
 
-            upper_line = line.upper()
-
-            # read banner image, starting bpm, and long-note end tag headers
-            if banner_uri == "" and (upper_line.startswith("#BANNER ") or upper_line.startswith("#STAGEFILE ")):
-                parts = line.split(None, 1)
+            if b_uri == "" and (up.startswith("#BANNER ") or up.startswith("#STAGEFILE ")):
+                parts = ln.split(None, 1)
                 if len(parts) > 1:
-                    banner_uri = resolve_img(chart_dir, parts[1])
-            elif upper_line.startswith("#BPM "):
+                    b_uri = resolve_img(cdir, parts[1])
+            elif up.startswith("#BPM "):
                 try:
-                    bpm_parts = line.split(None, 1)
-                    bpm = float(bpm_parts[1])
+                    bpm = float(ln.split(None, 1)[1])
                 except ValueError:
                     pass
-            elif upper_line.startswith("#LNOBJ "):
-                ln_parts = line.split(None, 1)
-                lnobj = ln_parts[1].strip().upper()
+            elif up.startswith("#LNOBJ "):
+                lnobj = ln.split(None, 1)[1].strip().upper()
             else:
-                # look for custom #BPMxx, #STOPxx, and #mmmcc:data lines
-                m_bpm = re.match(r"^#BPM([0-9A-Za-z]{2})\s+([0-9.]+)", line, re.I)
-                m_stop = re.match(r"^#STOP([0-9A-Za-z]{2})\s+([0-9.]+)", line, re.I)
-                m_chan = re.match(r"^#(\d{3})([0-9A-Za-z]{2}):(.+)$", line)
+                m_bpm = re.match(r"^#BPM([0-9A-Za-z]{2})\s+([0-9.]+)", ln, re.I)
+                m_stop = re.match(r"^#STOP([0-9A-Za-z]{2})\s+([0-9.]+)", ln, re.I)
+                m_chan = re.match(r"^#(\d{3})([0-9A-Za-z]{2}):(.+)$", ln)
 
                 if m_bpm:
-                    bpm_code = m_bpm.group(1).upper()
-                    bpm_val = float(m_bpm.group(2))
-                    bpm_defs[bpm_code] = bpm_val
+                    b_defs[m_bpm.group(1).upper()] = float(m_bpm.group(2))
                 elif m_stop:
-                    stop_code = m_stop.group(1).upper()
-                    stop_val = float(m_stop.group(2))
-                    stop_defs[stop_code] = stop_val
+                    s_defs[m_stop.group(1).upper()] = float(m_stop.group(2))
                 elif m_chan:
-                    meas_num = int(m_chan.group(1))
-                    chan_code = m_chan.group(2).upper()
-                    chan_data = m_chan.group(3).strip()
+                    meas = int(m_chan.group(1))
+                    ch = m_chan.group(2).upper()
+                    data = m_chan.group(3).strip()
 
-                    # channel 02 sets a custom measure length
-                    if chan_code == "02":
+                    if ch == "02":
                         try:
-                            meas_lengths[meas_num] = float(chan_data)
+                            m_len[meas] = float(data)
                         except ValueError:
                             pass
                         continue
 
-                    # break channel text into 2-letter object codes
                     objs = list()
-                    data_len = len(chan_data)
-                    for idx in range(0, data_len - 1, 2):
-                        pair = chan_data[idx:idx + 2]
-                        objs.append(pair.upper())
+                    for i in range(0, len(data) - 1, 2):
+                        objs.append(data[i:i+2].upper())
 
                     total_objs = len(objs)
-                    for obj_idx in range(total_objs):
-                        obj_code = objs[obj_idx]
-                        if obj_code == "00":
+                    for idx, obj in enumerate(objs):
+                        if obj == "00":
                             continue
-
-                        meas_frac = obj_idx / total_objs
-                        first_char = chan_code[0]
-
-                        if chan_code == "03":
-                            hex_bpm = int(obj_code, 16)
-                            events.append((meas_num, meas_frac, "bpm", hex_bpm))
-                        elif chan_code == "08" and obj_code in bpm_defs:
-                            events.append((meas_num, meas_frac, "bpm", bpm_defs[obj_code]))
-                        elif chan_code == "09" and obj_code in stop_defs:
-                            events.append((meas_num, meas_frac, "stop", stop_defs[obj_code]))
-                        elif first_char in ("1", "2", "5", "6"):
-                            fallback_col = int(chan_code[1], 36) % NUM_PMS_BUTTONS
-                            col_idx = PMS_COL.get(chan_code, fallback_col)
-
-                            if lnobj != "" and obj_code == lnobj:
-                                ev_kind = "ln_end"
-                            elif first_char in ("5", "6"):
-                                ev_kind = "ln"
+                        frac = idx / total_objs
+                        if ch == "03":
+                            evs.append((meas, frac, "bpm", int(obj, 16)))
+                        elif ch == "08" and obj in b_defs:
+                            evs.append((meas, frac, "bpm", b_defs[obj]))
+                        elif ch == "09" and obj in s_defs:
+                            evs.append((meas, frac, "stop", s_defs[obj]))
+                        elif ch[0] in ("1", "2", "5", "6"):
+                            col = PMS_COL.get(ch, int(ch[1], 36) % 9)
+                            if lnobj != "" and obj == lnobj:
+                                kind = "ln_end"
+                            elif ch[0] in ("5", "6"):
+                                kind = "ln"
                             else:
-                                ev_kind = "tap"
+                                kind = "tap"
+                            evs.append((meas, frac, kind, col))
 
-                            events.append((meas_num, meas_frac, ev_kind, col_idx))
+        if len(evs) == 0:
+            return fallback, b_uri, 0.0, 0.0, 0.0, 0.0, 0.0, 0
 
-        if len(events) == 0:
-            return fallback, banner_uri, 0.0, 0.0, 0.0, 0.0, 0.0, 0, 0
+        evs.sort(key=lambda e: (e[0] + e[1], 0 if e[2] in ("bpm", "stop") else 1))
 
-        # put all events in time order (handle bpm/stop changes before notes on the same beat)
-        events.sort(key=lambda ev: (ev[0] + ev[1], 0 if ev[2] in ("bpm", "stop") else 1))
-
-        # step through every event to calculate exact timestamps in seconds
-        cur_beat = 0.0
-        cur_time = 0.0
-        note_times = list()
+        beat = 0.0
+        t = 0.0
+        notes = list()
         col_times = dict()
         ln_open = dict()
         ln_spans = list()
@@ -744,411 +435,308 @@ def get_chart_info(path, fallback, banner_db=None):
         stop_count = 0
         active_bpms = [bpm]
 
-        for meas_num, meas_frac, ev_kind, ev_val in events:
-            target_beat = 0.0
-            for prev_m in range(meas_num):
-                prev_len = meas_lengths.get(prev_m, 1.0)
-                target_beat = target_beat + (BEATS_PER_MEASURE * prev_len)
+        # walk through every note and bpm change in time order
+        for meas, frac, kind, val in evs:
+            tb = 0.0
+            for m in range(meas):
+                tb = tb + 4.0 * m_len.get(m, 1.0)
+            tb = tb + frac * 4.0 * m_len.get(meas, 1.0)
 
-            cur_meas_len = meas_lengths.get(meas_num, 1.0)
-            target_beat = target_beat + (meas_frac * BEATS_PER_MEASURE * cur_meas_len)
+            if tb > beat:
+                safe_bpm = max(bpm, 1.0)
+                t = t + (tb - beat) * (60.0 / safe_bpm)
+                beat = tb
 
-            if target_beat > cur_beat:
-                beat_delta = target_beat - cur_beat
-                safe_bpm = max(bpm, MIN_SAFE_BPM)
-                sec_per_beat = SECONDS_PER_MINUTE / safe_bpm
-                cur_time = cur_time + (beat_delta * sec_per_beat)
-                cur_beat = target_beat
-
-            if ev_kind == "bpm" and ev_val > 0:
-                new_bpm = float(ev_val)
-                if len(note_times) > 0:
+            if kind == "bpm" and val > 0:
+                new_bpm = float(val)
+                if len(notes) > 0:
                     diff_bpm = abs(new_bpm - bpm)
-                    high_bpm = max(new_bpm, bpm)
-                    low_bpm = max(min(new_bpm, bpm), MIN_SAFE_BPM)
-                    ratio_bpm = high_bpm / low_bpm
-
-                    if diff_bpm >= BPM_SHIFT_MIN_DIFF or ratio_bpm >= BPM_SHIFT_MIN_RATIO:
+                    ratio_bpm = max(new_bpm, bpm) / max(min(new_bpm, bpm), 1.0)
+                    if diff_bpm >= 10.0 or ratio_bpm >= 1.15:
                         bpm_shifts = bpm_shifts + 1
                     active_bpms.append(new_bpm)
                 bpm = new_bpm
-
-            elif ev_kind == "stop":
-                if len(note_times) > 0 and ev_val > 0:
+            elif kind == "stop":
+                if len(notes) > 0 and val > 0:
                     stop_count = stop_count + 1
-                safe_bpm = max(bpm, MIN_SAFE_BPM)
-                stop_beats = (ev_val / STOP_TICKS_PER_MEASURE) * BEATS_PER_MEASURE
-                sec_per_beat = SECONDS_PER_MINUTE / safe_bpm
-                cur_time = cur_time + (stop_beats * sec_per_beat)
-
-            elif ev_kind in ("tap", "ln_end", "ln"):
-                rounded_t = round(cur_time, 4)
-                note_times.append(rounded_t)
-                is_ln_start = (ev_kind == "ln") and (ev_val not in ln_open)
-
-                if ev_kind == "tap" or is_ln_start:
-                    if ev_kind == "ln":
-                        ln_open[ev_val] = rounded_t
-                    if ev_val not in col_times:
-                        col_times[ev_val] = list()
-                    col_times[ev_val].append(rounded_t)
-                    hit_events.append((rounded_t, ev_val, 1.0))
+                safe_bpm = max(bpm, 1.0)
+                t = t + (val / 192.0) * 4.0 * (60.0 / safe_bpm)
+            elif kind in ("tap", "ln_end", "ln"):
+                rt = round(t, 4)
+                notes.append(rt)
+                if kind == "tap" or (kind == "ln" and val not in ln_open):
+                    if kind == "ln":
+                        ln_open[val] = rt
+                    if val not in col_times:
+                        col_times[val] = list()
+                    col_times[val].append(rt)
+                    hit_events.append((rt, val, 1.0))
                 else:
-                    start_t = None
-                    if ev_kind == "ln_end" and ev_val in col_times and len(col_times[ev_val]) > 0:
-                        start_t = col_times[ev_val][-1]
-                    elif ev_kind == "ln" and ev_val in ln_open:
-                        start_t = ln_open.pop(ev_val)
+                    st = None
+                    if kind == "ln_end" and val in col_times and len(col_times[val]) > 0:
+                        st = col_times[val][-1]
+                    elif kind == "ln" and val in ln_open:
+                        st = ln_open.pop(val)
+                    if st is not None and rt > st:
+                        ln_spans.append((st, rt))
+                    hit_events.append((rt, val, 0.75))
 
-                    if start_t is not None and rounded_t > start_t:
-                        ln_spans.append((start_t, rounded_t, ev_val))
-                    hit_events.append((rounded_t, ev_val, LN_END_HIT_WEIGHT))
+        if len(notes) < 2:
+            return fallback, b_uri, 0.0, 0.0, 0.0, 0.0, 0.0, 0
 
-        if len(note_times) < 2:
-            return fallback, banner_uri, 0.0, 0.0, 0.0, 0.0, 0.0, 0, 0
+        # measure active play time without long empty breaks
+        notes.sort()
+        act = 0.0
+        for i in range(1, len(notes)):
+            dt = notes[i] - notes[i - 1]
+            act = act + min(dt, 7.0)
 
-        # measure drain time (capping long silent breaks at 7 seconds)
-        note_times.sort()
-        active_sec = 0.0
-        for idx in range(1, len(note_times)):
-            gap_sec = note_times[idx] - note_times[idx - 1]
-            capped_gap = min(gap_sec, MAX_NOTE_GAP_SEC)
-            active_sec = active_sec + capped_gap
+        final_act = act if act > 0 else fallback
 
-        final_act = active_sec if active_sec > 0 else fallback
-
-        # count unusual time signatures and sudden rhythm changes
-        last_ev = events[-1]
+        # check for bpm jumps, stops, and weird meters
+        last_ev = evs[-1]
         max_meas = last_ev[0]
         odd_measures = 0
         meter_changes = 0
         prev_mlen = 1.0
-
-        for meas_idx in range(max_meas + 1):
-            cur_mlen = meas_lengths.get(meas_idx, 1.0)
+        for m in range(max_meas + 1):
+            cur_mlen = m_len.get(m, 1.0)
             if is_awkward_meter(cur_mlen):
                 odd_measures = odd_measures + 1
-            if meas_idx > 0:
-                meter_diff = abs(cur_mlen - prev_mlen)
-                if meter_diff >= METER_CHANGE_MIN_DIFF:
-                    meter_changes = meter_changes + 1
+            if m > 0 and abs(cur_mlen - prev_mlen) >= 0.02:
+                meter_changes = meter_changes + 1
             prev_mlen = cur_mlen
 
-        # calculate speed change and rhythm gimmick bonus
-        min_bpm = max(min(active_bpms), MIN_SAFE_BPM)
+        min_bpm = max(min(active_bpms), 1.0)
         max_bpm = max(active_bpms)
         bpm_spread = max_bpm / min_bpm
-        safe_spread = max(bpm_spread, 1.0)
 
-        spread_bonus = min(math.log2(safe_spread) * GIMMICK_SPREAD_MULT, GIMMICK_SPREAD_MAX)
-        gimmick_events = bpm_shifts + (stop_count * GIMMICK_STOP_WEIGHT)
-        chart_minutes = max(final_act / SECONDS_PER_MINUTE, 0.5)
-        gimmick_rate = gimmick_events / chart_minutes
+        spread_bonus = min(math.log2(max(bpm_spread, 1.0)) * 0.70, 1.8)
+        gimmick_events = bpm_shifts + (stop_count * 1.5)
+        gimmick_rate = gimmick_events / max(final_act / 60.0, 0.5)
+        shift_bonus = min((gimmick_events * 0.06) + (gimmick_rate * 0.08), 1.8)
+        odd_ratio = odd_measures / max(max_meas + 1, 1)
+        meter_bonus = min((odd_ratio * 1.2) + (meter_changes * 0.05), 1.2)
+        gimmick_bonus = min(spread_bonus + shift_bonus + meter_bonus, 4.5)
 
-        raw_shift_bonus = (gimmick_events * GIMMICK_EVENT_MULT) + (gimmick_rate * GIMMICK_RATE_MULT)
-        shift_bonus = min(raw_shift_bonus, GIMMICK_SHIFT_MAX)
-
-        total_measures = max(max_meas + 1, 1)
-        odd_ratio = odd_measures / total_measures
-        raw_meter_bonus = (odd_ratio * GIMMICK_ODD_MULT) + (meter_changes * GIMMICK_CHANGE_MULT)
-        meter_bonus = min(raw_meter_bonus, GIMMICK_METER_MAX)
-
-        raw_gimmick_total = spread_bonus + shift_bonus + meter_bonus
-        gimmick_bonus = min(raw_gimmick_total, GIMMICK_TOTAL_MAX)
-
-        # calculate long-note hold strain and group simultaneous hits by timestamp
-        ts_weights = dict()
+        # group notes that land at the exact same timestamp
+        ts_w = dict()
         ts_cols = dict()
         multi_hold_hits = 0
-
-        for hit_t, col_idx, base_w in hit_events:
-            held_count = 0
-            for span_start, span_end, _ in ln_spans:
-                if span_start < hit_t < span_end:
-                    held_count = held_count + 1
-
-            if held_count >= 2:
+        for rt, col, w in hit_events:
+            held = 0
+            for s, e in ln_spans:
+                if s < rt < e:
+                    held = held + 1
+            if held >= 2:
                 multi_hold_hits = multi_hold_hits + 1
+            add_w = w * (1.0 + 0.28 * held)
+            ts_w[rt] = ts_w.get(rt, 0.0) + add_w
+            if rt not in ts_cols:
+                ts_cols[rt] = list()
+            ts_cols[rt].append(col)
 
-            hold_mult = 1.0 + (LN_HELD_STRAIN_MULT * held_count)
-            added_w = base_w * hold_mult
-            ts_weights[hit_t] = ts_weights.get(hit_t, 0.0) + added_w
+        ln_ratio = (len(ln_spans) * 2.0) / max(len(notes), 1)
+        multi_hold_ratio = multi_hold_hits / max(len(hit_events), 1)
+        ln_bonus = min((ln_ratio * 2.2) + (multi_hold_ratio * 3.5), 2.8)
 
-            if hit_t not in ts_cols:
-                ts_cols[hit_t] = list()
-            ts_cols[hit_t].append(col_idx)
-
-        total_notes_safe = max(len(note_times), 1)
-        total_hits_safe = max(len(hit_events), 1)
-        ln_ratio = (len(ln_spans) * 2.0) / total_notes_safe
-        multi_hold_ratio = multi_hold_hits / total_hits_safe
-
-        raw_ln_bonus = (ln_ratio * LN_RATIO_MULT) + (multi_hold_ratio * LN_MULTI_HOLD_MULT)
-        ln_bonus = min(raw_ln_bonus, LN_MAX_BONUS)
-
-        # measure wide chords
+        # find 9-chords and 8-chords
         wide_chords = 0
-        expected_misses = 0
-        vfc_allowed_misses = 0
+        nine_chord_notes = 0
+        eight_chords = list()
 
-        for hit_t, cols_at_t in ts_cols.items():
-            # add active held lns
-            active_btns = set(cols_at_t)
-            for span_start, span_end, span_col in ln_spans:
-                if span_start < hit_t < span_end:
-                    active_btns.add(span_col)
+        for rt, cols_at_t in ts_cols.items():
+            uniq_cols = set(cols_at_t)
+            num_cols = len(uniq_cols)
+            if num_cols >= 9:
+                nine_chord_notes = nine_chord_notes + num_cols
+            elif num_cols == 8:
+                missing_col = (set(range(9)) - uniq_cols).pop()
+                eight_chords.append((rt, missing_col))
 
-            chord_size = len(active_btns)
-            if chord_size >= EXPECTED_MISS_MIN_CHORD:
-                chord_exp_miss = chord_size - MAX_PLAYABLE_CHORD_NOTES
-                expected_misses = expected_misses + chord_exp_miss
-                # allot 3 allowed misses on 9 chord and 2 on 8 chord
-                vfc_allowed_misses = vfc_allowed_misses + int(chord_exp_miss * VIRTUAL_FC_MISS_RATIO)
-                # cap tap weight on 8 and 9 chords
-                ts_weights[hit_t] = min(ts_weights[hit_t], float(MAX_PLAYABLE_CHORD_NOTES))
-            elif chord_size >= FORCED_ONE_HAND_MIN_NOTES:
-                # 5 to 7 notes force one hand
-                wide_chords = wide_chords + FORCED_ONE_HAND_WEIGHT
-            elif len(cols_at_t) >= 2:
-                button_span = max(cols_at_t) - min(cols_at_t)
-                is_wide_span = button_span >= WIDE_MIN_BUTTON_SPAN
-                is_dense_chord = len(cols_at_t) >= WIDE_MIN_CHORD_NOTES
-                if is_wide_span or is_dense_chord:
+            if len(cols_at_t) >= 2:
+                span = max(cols_at_t) - min(cols_at_t)
+                if span >= 7 or len(cols_at_t) >= 4:
                     wide_chords = wide_chords + 1
 
-        safe_act = max(final_act, 1.0)
-        wide_rate = wide_chords / safe_act
-        wide_bonus = min(wide_rate * WIDE_RATE_MULT, WIDE_MAX_BONUS)
+        # count 8-chords that force 5 notes on one hand or repeat super fast
+        eight_chords.sort()
+        imp_eight_notes = 0
+        for idx, (rt, missing_col) in enumerate(eight_chords):
+            is_five_span = (missing_col == 0 or missing_col == 8)
+            prev_gap = (rt - eight_chords[idx - 1][0]) if idx > 0 else 999.0
+            next_gap = (eight_chords[idx + 1][0] - rt) if idx + 1 < len(eight_chords) else 999.0
+            is_fast_jack = (prev_gap <= 0.16 or next_gap <= 0.16)
+            if is_five_span or is_fast_jack:
+                imp_eight_notes = imp_eight_notes + 8
 
-        # add hold pressure every 0.25s inside active long notes
-        for span_start, span_end, _ in ln_spans:
-            tick_t = round(span_start + LN_TICK_STEP_SEC, 4)
-            while tick_t < span_end:
-                ts_weights[tick_t] = ts_weights.get(tick_t, 0.0) + LN_TICK_WEIGHT
-                tick_t = round(tick_t + LN_TICK_STEP_SEC, 4)
+        # total misses forgiven for virtual fc
+        expected_miss = int(round((nine_chord_notes * 0.35) + (imp_eight_notes * 0.25)))
 
-        # build sorted list of weighted tap clusters
-        tap_clusters = list()
-        for tap_t, raw_w in ts_weights.items():
-            effective_w = raw_w ** TAP_WEIGHT_POWER
-            tap_clusters.append((tap_t, effective_w))
-        tap_clusters.sort()
+        wide_rate = wide_chords / max(final_act, 1.0)
+        wide_bonus = min(wide_rate * 0.65, 1.5)
 
-        # slide a 1second window across the song to measure steady tap speed
+        for s, e in ln_spans:
+            cur = round(s + 0.25, 4)
+            while cur < e:
+                ts_w[cur] = ts_w.get(cur, 0.0) + 0.55
+                cur = round(cur + 0.25, 4)
+
+        taps = list()
+        for ts, w in ts_w.items():
+            taps.append((ts, w ** 0.48))
+        taps.sort()
+
         win_tps = list()
-        right_idx = 0
-        cur_win_w = 0.0
-        num_clusters = len(tap_clusters)
-
-        for left_idx in range(num_clusters):
-            left_time = tap_clusters[left_idx][0]
-            while right_idx < num_clusters:
-                right_time = tap_clusters[right_idx][0]
-                if (right_time - left_time) <= TPS_WINDOW_SEC:
-                    cur_win_w = cur_win_w + tap_clusters[right_idx][1]
-                    right_idx = right_idx + 1
-                else:
-                    break
-
-            win_tps.append(cur_win_w)
-            cur_win_w = cur_win_w - tap_clusters[left_idx][1]
+        j = 0
+        cur_w = 0.0
+        for i in range(len(taps)):
+            while j < len(taps) and taps[j][0] - taps[i][0] <= 1.0:
+                cur_w = cur_w + taps[j][1]
+                j = j + 1
+            win_tps.append(cur_w)
+            cur_w = cur_w - taps[i][1]
 
         win_tps.sort()
         if len(win_tps) > 0:
-            idx_70 = int(len(win_tps) * TPS_P70_INDEX)
-            idx_90 = int(len(win_tps) * TPS_P90_INDEX)
-            p70_val = win_tps[idx_70]
-            p90_val = win_tps[idx_90]
-            eff_tps = (p70_val * TPS_P70_WEIGHT) + (p90_val * TPS_P90_WEIGHT)
+            p70 = win_tps[int(len(win_tps) * 0.70)]
+            p90 = win_tps[int(len(win_tps) * 0.90)]
+            eff_tps = (p70 * 0.55) + (p90 * 0.45)
         else:
             eff_tps = 0.0
 
-        # count jack
-        jack_count = 0
-        for col_list in col_times.values():
-            for idx in range(1, len(col_list)):
-                hit_gap = col_list[idx] - col_list[idx - 1]
-                if JACK_MIN_GAP_SEC < hit_gap < JACK_MAX_GAP_SEC:
-                    jack_count = jack_count + 1
+        jacks = 0
+        for ts in col_times.values():
+            for i in range(1, len(ts)):
+                gap = ts[i] - ts[i - 1]
+                if 0.02 < gap < 0.16:
+                    jacks = jacks + 1
 
-        safe_active_for_jack = max(active_sec, 1.0)
-        jack_rate = jack_count / safe_active_for_jack
-
-        return final_act, banner_uri, eff_tps, jack_rate, gimmick_bonus, ln_bonus, wide_bonus, expected_misses, vfc_allowed_misses
+        jack_rate = jacks / max(act, 1.0)
+        return final_act, b_uri, eff_tps, jack_rate, gimmick_bonus, ln_bonus, wide_bonus, expected_miss
 
     except Exception:
-        return fallback, banner_uri, 0.0, 0.0, 0.0, 0.0, 0.0, 0, 0
-
-# db and beatoraja table load
+        return fallback, b_uri, 0.0, 0.0, 0.0, 0.0, 0.0, 0
 
 def load_static_data():
-    # read song details from songdata.db
+    # load song info from songdata.db and levels from the table folder
     meta = dict()
     md5_map = dict()
-    sdb_path = os.path.join(DIR, SONG_DB_NAME)
-
-    if os.path.exists(sdb_path):
-        conn = sqlite3.connect(sdb_path)
+    sdb = os.path.join(DIR, "songdata.db")
+    if os.path.exists(sdb):
+        conn = sqlite3.connect(sdb)
         cur = conn.cursor()
         cur.execute("PRAGMA table_info(song)")
-        col_rows = cur.fetchall()
+        cols = set()
+        for r in cur.fetchall():
+            cols.add(r[1].lower())
 
-        available_cols = set()
-        for row in col_rows:
-            col_name = row[1].lower()
-            available_cols.add(col_name)
-
-        md5_expr = "md5" if "md5" in available_cols else "NULL"
-        len_expr = "length" if "length" in available_cols else "0"
-        lvl_expr = "level" if "level" in available_cols else "0"
-        pk_expr = "peakdensity" if "peakdensity" in available_cols else "0"
-        path_expr = "path" if "path" in available_cols else "NULL"
-        ban_expr = "banner" if "banner" in available_cols else "NULL"
-
-        sql_query = (
-            f"SELECT sha256,{md5_expr},title,subtitle,notes,"
-            f"{len_expr},{lvl_expr},{pk_expr},{path_expr},{ban_expr} FROM song"
+        q = (
+            f"SELECT sha256,{'md5' if 'md5' in cols else 'NULL'},title,subtitle,notes,"
+            f"{'length' if 'length' in cols else '0'},{'level' if 'level' in cols else '0'},"
+            f"{'peakdensity' if 'peakdensity' in cols else '0'},{'path' if 'path' in cols else 'NULL'},"
+            f"{'banner' if 'banner' in cols else 'NULL'} FROM song"
         )
-        cur.execute(sql_query)
-        song_rows = cur.fetchall()
-
-        for sha, md5, title, subtitle, notes, length, lvl, peak, path, banner in song_rows:
+        cur.execute(q)
+        for sha, md5, t, sub, n, l, lvl, pk, path, ban in cur.fetchall():
             if sha:
-                clean_sha = sha.lower()
-                if subtitle:
-                    full_title = f"{title} {subtitle}".strip()
-                else:
-                    full_title = title
-
-                if length and length > 1000:
-                    len_sec = length / 1000.0
-                else:
-                    len_sec = length or 0
-
-                safe_notes = notes or 0
-                safe_lvl = lvl or 0
-                safe_peak = peak or 0.0
-
-                meta[clean_sha] = (full_title, safe_notes, len_sec, safe_lvl, safe_peak, path, banner)
+                s = sha.lower()
+                full_title = f"{t} {sub}".strip() if sub else t
+                l_sec = (l / 1000.0) if (l and l > 1000) else (l or 0)
+                meta[s] = (full_title, n or 0, l_sec, lvl or 0, pk or 0.0, path, ban)
                 if md5:
-                    md5_map[md5.lower()] = clean_sha
-
+                    md5_map[md5.lower()] = s
         conn.close()
 
-    # scan all difficulty table files inside the table/ folder
+    # read all table files inside table/
     raw_lv = dict()
     insane_q_tags = dict()
-    table_pattern = os.path.join(DIR, TABLE_FOLDER_NAME, "**", "*")
-    table_files = glob.glob(table_pattern, recursive=True)
-
-    for fp in table_files:
-        is_folder = os.path.isdir(fp)
-        is_default = (os.path.basename(fp) == DEFAULT_TABLE_FILE)
-        if is_folder or is_default:
+    table_pattern = os.path.join(DIR, "table", "**", "*")
+    for fp in glob.glob(table_pattern, recursive=True):
+        if os.path.isdir(fp) or os.path.basename(fp) == "default.json":
             continue
-
         try:
-            tbl_file = open(fp, "rb")
-            raw_bytes = tbl_file.read()
-            tbl_file.close()
-
-            # unzip compressed json table files if needed
-            if raw_bytes[:2] == b"\x1f\x8b":
-                raw_bytes = gzip.decompress(raw_bytes)
-
-            decoded_text = raw_bytes.decode("utf-8", errors="ignore")
-            data = json.loads(decoded_text)
+            f = open(fp, "rb")
+            raw = f.read()
+            f.close()
+            if raw[:2] == b"\x1f\x8b":
+                raw = gzip.decompress(raw)
+            data = json.loads(raw.decode("utf-8", errors="ignore"))
             if not isinstance(data, dict):
                 continue
 
             sym = str(data.get("symbol", "")).strip()
             name = str(data.get("name", "")).strip()
+
             entries = list()
+            for fld in data.get("folder", list()):
+                for s in fld.get("songs", list()):
+                    lvl_str = str(s.get("level") or fld.get("name", "")).strip()
+                    entries.append((s, lvl_str))
+            for e in data.get("data", list()):
+                lvl_str = str(e.get("level", "")).strip()
+                entries.append((e, lvl_str))
 
-            # collect songs from either folder groups or flat data lists
-            folders = data.get("folder", list())
-            for fld in folders:
-                fld_name = fld.get("name", "")
-                fld_songs = fld.get("songs", list())
-                for song_obj in fld_songs:
-                    raw_lvl_str = song_obj.get("level") or fld_name
-                    lvl_str = str(raw_lvl_str).strip()
-                    entries.append((song_obj, lvl_str))
-
-            flat_data = data.get("data", list())
-            for entry_obj in flat_data:
-                lvl_str = str(entry_obj.get("level", "")).strip()
-                entries.append((entry_obj, lvl_str))
-
-            for entry_obj, lvl_str in entries:
-                sha = str(entry_obj.get("sha256", "")).lower().strip()
+            for e, lvl in entries:
+                sha = str(e.get("sha256", "")).lower().strip()
                 if sha == "":
-                    md5_val = str(entry_obj.get("md5", "")).lower().strip()
+                    md5_val = str(e.get("md5", "")).lower().strip()
                     sha = md5_map.get(md5_val, "")
+                num = get_diff(sym, lvl, name)
+                if sha != "" and lvl != "" and num is not None:
+                    if sym != "" and lvl.lower().startswith(sym.lower()):
+                        tag = lvl
+                    else:
+                        tag = sym + lvl
 
-                diff_result = get_diff(sym, lvl_str, name)
-                if sha != "" and lvl_str != "" and diff_result is not None:
-                    has_sym_prefix = (sym != "") and lvl_str.lower().startswith(sym.lower())
-                    tag = lvl_str if has_sym_prefix else (sym + lvl_str)
-
-                    is_est_tuple = isinstance(diff_result, tuple) and (diff_result[0] == "est")
-                    if is_est_tuple:
-                        _, lo_v, hi_v, f_kind = diff_result
-                        not_seen = sha not in insane_q_tags
-                        if not_seen or lo_v > insane_q_tags[sha][1]:
+                    if isinstance(num, tuple) and num[0] == "est":
+                        _, lo_v, hi_v, f_kind = num
+                        if sha not in insane_q_tags or lo_v > insane_q_tags[sha][1]:
                             insane_q_tags[sha] = (tag, lo_v, hi_v, f_kind)
                     else:
                         if sha not in raw_lv:
                             raw_lv[sha] = list()
-                        raw_lv[sha].append((diff_result, tag))
+                        raw_lv[sha].append((num, tag))
         except Exception:
             continue
 
-    # when a song is in multiple tables, average ratings within 2.0 of the top rating
+    # average the top close levels if a song is in multiple tables
     levels = dict()
     for sha, items in raw_lv.items():
         tag_map = dict()
-        for num_val, tag_str in items:
-            tag_map[tag_str] = num_val
+        for num, tag in items:
+            tag_map[tag] = num
+        uniq = list(tag_map.items())
+        uniq.sort(key=lambda x: x[1], reverse=True)
 
-        uniq_items = list(tag_map.items())
-        uniq_items.sort(key=lambda pair: pair[1], reverse=True)
-
-        top_entry = uniq_items[0]
+        top_entry = uniq[0]
         top_num = top_entry[1]
         close_nums = list()
-
-        for tag_str, num_val in uniq_items:
-            if (top_num - num_val) <= TABLE_CLOSE_RANGE:
-                close_nums.append(num_val)
-
+        for tag, num in uniq:
+            if top_num - num <= 2.0:
+                close_nums.append(num)
         avg_num = sum(close_nums) / len(close_nums)
 
         top_tags = list()
-        for tag_str, num_val in uniq_items[:TABLE_MAX_TAGS_SHOWN]:
-            top_tags.append(tag_str)
-
-        joined_tags = " / ".join(top_tags)
-        levels[sha] = (avg_num, joined_tags)
+        for tag, num in uniq[:2]:
+            top_tags.append(tag)
+        levels[sha] = (avg_num, " / ".join(top_tags))
 
     return meta, levels, insane_q_tags
 
-# scoreing
-
-def score_chart(sha, clr, epg, lpg, egr, lgr, sn, misses, meta, levels, insane_q_tags, chart_cache=None, good=0):
-    # look up song details from songdata.db
+def score_chart(sha, clr, epg, lpg, egr, lgr, sn, misses, meta, levels, insane_q_tags, chart_cache=None, egd=0, lgd=0):
+    # figure out the final burger score for one play
     default_meta = (sha[:12], 0, 0, 0, 0.0, None, None)
-    title, meta_notes, raw_lsec, in_lvl, peak, cpath, ban = meta.get(sha, default_meta)
+    title, mn, raw_lsec, in_lvl, pk, cpath, ban = meta.get(sha, default_meta)
 
     if sn and sn > 0:
         notes = sn
     else:
-        notes = meta_notes
-
+        notes = mn
     if notes <= 0:
         return None
 
-    # read the song file or chart cache
+    # reuse cached chart info if available
     if chart_cache is not None:
         if sha not in chart_cache:
             chart_cache[sha] = get_chart_info(cpath, raw_lsec, ban)
@@ -1156,52 +744,27 @@ def score_chart(sha, clr, epg, lpg, egr, lgr, sn, misses, meta, levels, insane_q
     else:
         info = get_chart_info(cpath, raw_lsec, ban)
 
-    lsec = info[0]
-    b_uri = info[1]
-    p95_tps = info[2]
-    jack_rate = info[3]
-    gimmick_bonus = info[4]
+    lsec, b_uri, p95_tps, jack_rate, gimmick_bonus = info[:5]
     ln_bonus = info[5] if len(info) > 5 else 0.0
     wide_bonus = info[6] if len(info) > 6 else 0.0
-    expected_misses = info[7] if len(info) > 7 else 0
-    vfc_allowed_misses = info[8] if len(info) > 8 else 0
+    expected_miss = info[7] if len(info) > 7 else 0
 
     hdr_tag = str(in_lvl) if in_lvl else ""
     stated = f"lv{hdr_tag}" if hdr_tag != "" else "--"
 
-    # case 1: song is in a numbered difficulty table
+    # pick table level if we have one, otherwise estimate it
     if sha in levels:
         tbl_diff, raw_lbl = levels[sha]
-        pat_d = calc_pattern_diff(notes, lsec, peak, p95_tps, jack_rate, gimmick_bonus, ln_bonus, wide_bonus)
-
-        # nudge slightly when tap speed differs from the table rating
-        raw_pat_delta = (pat_d - tbl_diff) * TABLE_PAT_DELTA_MULT
-        if raw_pat_delta > TABLE_PAT_DELTA_MAX:
-            pat_delta = TABLE_PAT_DELTA_MAX
-        elif raw_pat_delta < -TABLE_PAT_DELTA_MAX:
-            pat_delta = -TABLE_PAT_DELTA_MAX
-        else:
-            pat_delta = raw_pat_delta
-
-        # reward heavy holds, speed changes, wide, jacks
-        ln_part = max(0.0, ln_bonus - SPEC_LN_THRESHOLD) * SPEC_LN_MULT
-        gim_part = max(0.0, gimmick_bonus - SPEC_GIMMICK_THRESHOLD) * SPEC_GIMMICK_MULT
-        wide_part = max(0.0, wide_bonus - SPEC_WIDE_THRESHOLD) * SPEC_WIDE_MULT
-        jack_part = max(0.0, jack_rate - SPEC_JACK_THRESHOLD) * SPEC_JACK_MULT
-
-        raw_spec_bonus = ln_part + gim_part + wide_part + jack_part
-        spec_bonus = min(raw_spec_bonus, SPEC_BONUS_MAX)
-
-        diff = tbl_diff + pat_delta + spec_bonus
-        if diff < MIN_DIFFICULTY:
-            diff = MIN_DIFFICULTY
-
+        pat_d = calc_pattern_diff(notes, lsec, pk, p95_tps, jack_rate, gimmick_bonus, ln_bonus, wide_bonus)
+        diff = (tbl_diff * 0.90) + (pat_d * 0.10)
+        if diff < 1.0:
+            diff = 1.0
+        if diff > 58.0:
+            diff = 58.0
         extra_hdr = (" | " + hdr_tag) if hdr_tag != "" else ""
         lbl = f"{raw_lbl} -> {diff:.1f}{extra_hdr}"
         term_diff = f"{raw_lbl} -> {diff:.1f}"
         is_est = False
-
-    # case 2: song is in a special unnumbered folder (P●◆, P●~, P●?, PLv?, etc.)
     elif sha in insane_q_tags:
         q_info = insane_q_tags[sha]
         if isinstance(q_info, tuple) and len(q_info) == 4:
@@ -1210,30 +773,26 @@ def score_chart(sha, clr, epg, lpg, egr, lgr, sn, misses, meta, levels, insane_q
             q_lbl, lo_v, hi_v = q_info
             f_kind = "mystery"
         else:
-            q_lbl = q_info
-            lo_v = 48.5
-            hi_v = 66.0
-            f_kind = "mystery"
+            q_lbl, lo_v, hi_v, f_kind = q_info, 48.5, 66.0, "mystery"
 
-        eff_ln = (ln_bonus * SPECIAL_LN_MULT) if f_kind == "ln" else ln_bonus
-        eff_gim = (gimmick_bonus * SPECIAL_GIMMICK_MULT) if f_kind == "soflan" else gimmick_bonus
+        eff_ln = ln_bonus * 1.35 if f_kind == "ln" else ln_bonus
+        eff_gim = gimmick_bonus * 1.25 if f_kind == "soflan" else gimmick_bonus
 
-        if hi_v <= PLAYLEVEL_COMPRESS_START:
-            diff = est_diff(in_lvl, notes, lsec, peak, p95_tps, jack_rate, eff_gim, eff_ln, wide_bonus)
+        if hi_v <= 45.5:
+            diff = est_diff(in_lvl, notes, lsec, pk, p95_tps, jack_rate, eff_gim, eff_ln, wide_bonus)
         else:
-            diff = calc_pattern_diff(notes, lsec, peak, p95_tps, jack_rate, eff_gim, eff_ln, wide_bonus)
+            diff = calc_pattern_diff(notes, lsec, pk, p95_tps, jack_rate, eff_gim, eff_ln, wide_bonus)
 
         if diff < lo_v:
             diff = lo_v
-
+        if diff > hi_v:
+            diff = hi_v
         extra_hdr = (" | " + hdr_tag) if hdr_tag != "" else ""
         lbl = f"{q_lbl} ({diff:.1f}{extra_hdr})"
         term_diff = f"{q_lbl} ({diff:.1f})"
         is_est = True
-
-    # case 3: song not found in any difficulty table
     else:
-        diff = est_diff(in_lvl, notes, lsec, peak, p95_tps, jack_rate, gimmick_bonus, ln_bonus, wide_bonus)
+        diff = est_diff(in_lvl, notes, lsec, pk, p95_tps, jack_rate, gimmick_bonus, ln_bonus, wide_bonus)
         if hdr_tag != "":
             lbl = f"~lv{diff:.1f} ...stated {hdr_tag}"
         else:
@@ -1241,57 +800,47 @@ def score_chart(sha, clr, epg, lpg, egr, lgr, sn, misses, meta, levels, insane_q
         term_diff = f"~lv{diff:.1f}"
         is_est = True
 
-    # count unplayed notes from early quits as misses
-    judged_notes = (epg or 0) + (lpg or 0) + (egr or 0) + (lgr or 0) + (good or 0) + (misses or 0)
-    unplayed_notes = max(0, notes - judged_notes)
-    raw_misses = (misses or 0) + unplayed_notes
+    # count unplayed notes as misses if the player quit or failed early
+    m_cnt = misses or 0
+    played_judgments = (epg or 0) + (lpg or 0) + (egr or 0) + (lgr or 0) + (egd or 0) + (lgd or 0) + m_cnt
+    unplayed_notes = max(0, notes - played_judgments)
+    total_misses = m_cnt + unplayed_notes
 
-    # subtract expected misses from 8 and 9 chords
-    m_cnt = max(0, raw_misses - expected_misses)
-    reachable_notes = max(1, notes - expected_misses)
+    # check if misses fit inside the forgiven 9-chord and impossible 8-chord limit
+    is_vfc = (clr >= 1 and total_misses <= expected_miss)
+    eff_misses = max(0, total_misses - expected_miss)
 
-    # calculate accuracy percentage, clear bonus, skill level, and final burger points
-    pg_points = (epg + lpg) * 2
-    gr_points = egr + lgr
-    ex_score = pg_points + gr_points
-    max_ex_score = reachable_notes * 2
-    acc = min(1.0, ex_score / max_ex_score)
-
-    # virtual fc on any lamp when misses stay within 3 per 9 chord
-    is_virtual_fc = (clr >= 1) and (vfc_allowed_misses > 0) and (raw_misses <= vfc_allowed_misses)
-
-    if clr == 8 or is_virtual_fc:
-        raw_clear_mult = fc_mult(acc)
+    raw_ex = (epg + lpg) * 2 + egr + lgr
+    if is_vfc and expected_miss > 0:
+        # hitting more notes than the v-fc cap pushes acc above 100% for extra burgers
+        adj_notes = max(1, notes - expected_miss)
+        acc = raw_ex / (adj_notes * 2)
     else:
-        raw_clear_mult = CLEAR_MULT.get(clr, DEFAULT_CLEAR_MULT)
+        acc = raw_ex / (notes * 2)
 
-    c_mult = raw_clear_mult / CLEAR_DIVISOR
+    c_mult = get_clear_mult(clr, acc, is_vfc) / 1.25
 
-    acc_ratio = acc / BASE_ACCURACY
-    plv = diff * (acc_ratio ** SKILL_ACC_EXPONENT) * (c_mult ** SKILL_CLEAR_EXPONENT)
+    plv = diff * ((acc / 0.90) ** 0.35) * (c_mult ** 0.25)
+    val = (
+        400.0
+        * (curve(diff) / NORM_45)
+        * ((acc / 0.90) ** 3.2)
+        * c_mult
+        * len_mult(lsec)
+        * miss_mult(eff_misses, notes)
+    )
 
-    diff_factor = curve(diff) / NORM_45
-    acc_factor = acc_ratio ** ACCURACY_EXPONENT
-    len_factor = len_mult(lsec)
-    miss_factor = miss_mult(m_cnt, reachable_notes)
-
-    val = BASE_BURGER_SCORE * diff_factor * acc_factor * c_mult * len_factor * miss_factor
-
-    # format play time as M:SS
     if lsec > 0:
-        mins = int(lsec // SECONDS_PER_MINUTE)
-        secs = int(lsec % SECONDS_PER_MINUTE)
+        mins = int(lsec // 60)
+        secs = int(lsec % 60)
         lstr = f"{mins}:{secs:02d}"
     else:
         lstr = "--:--"
 
-    acc_pct = acc * 100.0
-    return (val, lbl, clr, acc_pct, lstr, title, plv, b_uri, diff, lsec, is_est, m_cnt, term_diff, stated, sha, is_virtual_fc)
-
-# player score db read
+    return (val, lbl, clr, acc * 100, lstr, title, plv, b_uri, diff, lsec, is_est, total_misses, term_diff, stated, sha, is_vfc)
 
 def evaluate_scores(score_db, meta, levels, insane_q_tags, chart_cache=None):
-    # open score.db
+    # read score.db and calculate your total weighted burger score
     plays = list()
     recent_sha = None
     recent_play = None
@@ -1310,7 +859,7 @@ def evaluate_scores(score_db, meta, levels, insane_q_tags, chart_cache=None):
 
     date_col = "date" if "date" in scols else "rowid"
 
-    # build sql text to add together all available bad and poor columns
+    # add together all available bad and poor columns
     mb_cols = list()
     for col_name in ("ebd", "lbd", "epr", "lpr"):
         if col_name in scols:
@@ -1324,7 +873,7 @@ def evaluate_scores(score_db, meta, levels, insane_q_tags, chart_cache=None):
     else:
         miss_bad_expr = "0"
 
-    # fetch good counts to detect unplayed notes on early quits
+    # grab good counts so early quits count unplayed notes as misses
     has_good_cols = ("egd" in scols) and ("lgd" in scols)
     good_expr = "COALESCE(egd,0)+COALESCE(lgd,0)" if has_good_cols else "0"
 
@@ -1332,7 +881,7 @@ def evaluate_scores(score_db, meta, levels, insane_q_tags, chart_cache=None):
     cur.execute(sql_query)
     score_rows = cur.fetchall()
 
-    # score every played song and find your most recent play
+    # score every played song and track your latest play
     for sha, clr, epg, lpg, egr, lgr, good, sn, misses, dt in score_rows:
         clean_sha = sha.lower()
         scored = score_chart(clean_sha, clr, epg, lpg, egr, lgr, sn, misses, meta, levels, insane_q_tags, chart_cache, good)
@@ -1348,11 +897,11 @@ def evaluate_scores(score_db, meta, levels, insane_q_tags, chart_cache=None):
 
     conn.close()
 
-    # sort all plays from highest burger points to lowest
+    # sort plays from highest burger score to lowest
     plays.sort(key=lambda item: item[0], reverse=True)
     top_plays = plays[:TOP_N]
 
-    # apply rank decay (0.95^rank) across your top 200 plays
+    # apply 0.95 rank decay across your top 200 plays
     total_burgers = 0.0
     skill_sum = 0.0
     weight_sum = 0.0
