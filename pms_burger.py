@@ -5,6 +5,8 @@ import html
 import webbrowser
 import traceback
 import burger_math as bm
+import urllib.parse
+import wave
 
 # constant
 DIR = bm.DIR
@@ -16,6 +18,7 @@ FC_TAG = bm.FC_TAG
 LAMPS = bm.LAMPS
 THEME = bm.THEME
 
+AUDIO_EXTS = (".ogg", ".wav", ".mp3", ".flac")
 
 # folder and database names
 PLAYER_FOLDER_NAME = "player"
@@ -43,6 +46,162 @@ EMPTY_TITLE_SORT = "zzzzzz"
 EMPTY_MISS_SORT = 999999
 DEFAULT_HI_SCORE = 1.0
 DEFAULT_LO_SCORE = 0.0
+
+# preview audio
+
+def get_audio_seconds(fp):
+    # fast audio length in seconds (reads headers + tail only)
+    ext = os.path.splitext(fp)[1].lower()
+    if ext == ".wav":
+        try:
+            w = wave.open(fp, "rb")
+            frames = w.getnframes()
+            rate = w.getframerate()
+            w.close()
+            if rate > 0:
+                return frames / float(rate)
+        except Exception:
+            pass
+    elif ext == ".ogg":
+        try:
+            sz = os.path.getsize(fp)
+            f = open(fp, "rb")
+            head = f.read(256)
+            if sz > 65536:
+                f.seek(sz - 65536)
+            tail = f.read()
+            f.close()
+
+            idx = head.find(b"vorbis")
+            rate = 44100
+            if idx != -1 and len(head) >= idx + 15:
+                r = int.from_bytes(head[idx + 11:idx + 15], "little")
+                if r > 0:
+                    rate = r
+
+            pos = tail.rfind(b"OggS")
+            if pos != -1 and len(tail) >= pos + 14:
+                granule = int.from_bytes(tail[pos + 6:pos + 14], "little")
+                if granule > 0 and rate > 0:
+                    return granule / float(rate)
+        except Exception:
+            pass
+
+    # fallback for damaged headers
+    try:
+        return os.path.getsize(fp) / 16000.0
+    except Exception:
+        return 0.0
+
+def get_preview_audio(cpath):
+    # #PREVIEW first, then longest bgm channel 01, then longest #WAV fallback
+    # I DO NOT WANT TO MAKE NEW AUDIO FILE FROM KEYSOUNDS
+    if not cpath:
+        return ""
+
+    is_abs = os.path.isabs(cpath)
+    fp = cpath if is_abs else os.path.join(DIR, cpath)
+    if not os.path.exists(fp):
+        return ""
+
+    cdir = os.path.dirname(fp)
+    preview_rel = ""
+    wav_map = dict()
+    bgm_codes = list()
+
+    try:
+        f = open(fp, "rb")
+        raw = f.read()
+        f.close()
+
+        text = ""
+        for enc in ("cp932", "utf-8", "latin-1"):
+            try:
+                text = raw.decode(enc)
+                break
+            except UnicodeDecodeError:
+                pass
+
+        for raw_ln in text.splitlines():
+            ln = raw_ln.strip()
+            if not ln.startswith("#"):
+                continue
+
+            up = ln.upper()
+            if up.startswith("#PREVIEW "):
+                parts = ln.split(None, 1)
+                if len(parts) > 1:
+                    preview_rel = parts[1].strip().strip('"')
+                    break
+            elif up.startswith("#WAV") and len(ln) > 7 and ln[6] == " ":
+                code = up[4:6]
+                parts = ln.split(None, 1)
+                if len(parts) > 1:
+                    wav_map[code] = parts[1].strip().strip('"')
+            elif len(ln) > 7 and ln[1:4].isdigit() and ln[4:6] == "01" and ln[6] == ":":
+                data = up[7:].strip()
+                for i in range(0, len(data) - 1, 2):
+                    obj = data[i:i + 2]
+                    if obj != "00" and obj not in bgm_codes:
+                        bgm_codes.append(obj)
+    except Exception:
+        return ""
+
+    def resolve_audio(rel_name):
+        cand = os.path.join(cdir, rel_name)
+        if os.path.exists(cand):
+            return cand
+        base_path, _ = os.path.splitext(cand)
+        for ext in AUDIO_EXTS:
+            alt_cand = base_path + ext
+            if os.path.exists(alt_cand):
+                return alt_cand
+        return ""
+
+    # 1. check #PREVIEW first
+    if preview_rel != "":
+        found_path = resolve_audio(preview_rel)
+        if found_path != "":
+            full = os.path.abspath(found_path).replace("\\", "/")
+            return "file:///" + urllib.parse.quote(full)
+
+    # 2. check channel 01 BGM files first (pick longest)
+    bgm_rels = list()
+    for code in bgm_codes:
+        if code in wav_map:
+            rel = wav_map[code]
+            if rel not in bgm_rels:
+                bgm_rels.append(rel)
+
+    best_path = ""
+    best_len = -1.0
+
+    for rel_name in bgm_rels:
+        found_path = resolve_audio(rel_name)
+        if found_path != "":
+            sec = get_audio_seconds(found_path)
+            if sec > best_len:
+                best_len = sec
+                best_path = found_path
+
+    # 3. only check remaining #WAVs if channel 01 had no audio files
+    if best_path == "":
+        for rel_name in wav_map.values():
+            if rel_name in bgm_rels:
+                continue
+            found_path = resolve_audio(rel_name)
+            if found_path != "":
+                sec = get_audio_seconds(found_path)
+                if sec > best_len:
+                    best_len = sec
+                    best_path = found_path
+
+    if best_path != "":
+        full = os.path.abspath(best_path).replace("\\", "/")
+        start_tag = "#t=35" if best_len > 40 else ""
+        return "file:///" + urllib.parse.quote(full) + start_tag
+
+    return ""
 
 # terminal
 
@@ -133,7 +292,7 @@ def load_chart_stats(score_db, meta):
 
 # build html
 
-def write_html(player_name, total, skill_str, all_plays, best_scores, note_counts):
+def write_html(player_name, total, skill_str, all_plays, best_scores, note_counts, meta):
     # highest and lowest burger values scale font
     num_plays = len(all_plays)
     if num_plays > 0:
@@ -170,6 +329,17 @@ def write_html(player_name, total, skill_str, all_plays, best_scores, note_count
         is_est = play[10]
         misses = play[11]
         sha = play[14]
+
+        # find preview or fallback audio
+        default_meta = (sha[:12], 0, 0, 0, 0.0, None, None)
+        song_info = meta.get(sha, default_meta)
+        cpath = song_info[5]
+        audio_uri = get_preview_audio(cpath)
+
+        if audio_uri != "":
+            play_btn = f"<button class='aud-btn' onclick='playAud(this, \"{audio_uri}\")' title='preview audio'>▶</button>"
+        else:
+            play_btn = ""
 
         tot_sc = best_scores.get(sha, 0)
         tot_notes = note_counts.get(sha, 0)
@@ -233,7 +403,7 @@ def write_html(player_name, total, skill_str, all_plays, best_scores, note_count
         row_html = (
             f"<tr{row_cls}>"
             f"<td data-v='{rank_num}'>{rank_num}</td>"
-            f"<td class='title{song_est}' data-s='{title_low}'{title_bg}><span>{title_txt}</span></td>"
+            f"<td class='title{song_est}' data-s='{title_low}'{title_bg}><div class='title-wrap'>{play_btn}<span>{title_txt}</span></div></td>"
             f"<td data-v='{val:.4f}' style='font-size:{val_px:.1f}px'><b>{val:.2f}</b>{UNIT}</td>"
             f"<td data-v='{wtd:.4f}' style='font-size:{wtd_px:.1f}px'>{wtd:.2f}{UNIT}</td>"
             f"<td data-v='{diff:.4f}'{est_cls}><b>{lbl_txt}</b></td>"
@@ -290,6 +460,9 @@ def write_html(player_name, total, skill_str, all_plays, best_scores, note_count
     .est {{ color: {THEME["text_estimated"]}; }}
     tbody tr.empty td {{ color: {THEME["text_muted"]}; font-style: italic; }}
     td.title {{ background-size: cover; background-position: center; background-repeat: no-repeat; min-width: 240px; max-width: 340px; }}
+    .title-wrap {{ display: flex; align-items: center; gap: 8px; }}
+    .aud-btn {{ background: {THEME["bg_panel_alt"]}; color: {THEME["text_primary"]}; border: 1px solid {THEME["border_main"]}; border-radius: 4px; padding: 2px 7px; font-size: 12px; cursor: pointer; flex-shrink: 0; }}
+    .aud-btn:hover {{ background: {THEME["bg_btn_hover"]}; }}
     td.ban {{ width: 165px; text-align: center; padding: 6px 10px; }}
     td.ban img, .noban {{ width: 150px; height: 40px; object-fit: cover; object-position: center; border-radius: 4px; border: 1px solid {THEME["border_main"]}; background: #000000; display: block; margin: auto; }}
     tbody tr.extra {{ display: none; }}
@@ -305,6 +478,26 @@ def write_html(player_name, total, skill_str, all_plays, best_scores, note_count
     js = f"""
     <script>
     let sc = -1, sd = 1, on = false;
+    let curAud = null, curBtn = null;
+    function playAud(btn, src) {{
+        if (curAud && curBtn === btn) {{
+            curAud.pause();
+            curAud = null;
+            btn.textContent = '▶';
+            curBtn = null;
+            return;
+        }}
+        if (curAud) {{
+            curAud.pause();
+            if (curBtn) curBtn.textContent = '▶';
+        }}
+        curAud = new Audio(src);
+        curAud.volume = 0.65;
+        curBtn = btn;
+        btn.textContent = '■';
+        curAud.onended = () => {{ btn.textContent = '▶'; curAud = null; curBtn = null; }};
+        curAud.play();
+    }}
     document.querySelectorAll('th').forEach((h, i) => {{
         h.onclick = () => {{
             if (sc === i) {{ sd = -sd; }}
@@ -426,7 +619,7 @@ def main():
         print(f"{rank_num:<3} {wtd_str:>8} {raw_str:>8} {diff_col} {tot_sc:>7,} {misses:>4} {acc:>5.1f}% {perf_col:<6} {fc_col:<2} {title_col}")
 
     # build and open the html page
-    write_html(player_name, total, skill_str, plays, best_scores, note_counts)
+    write_html(player_name, total, skill_str, plays, best_scores, note_counts, meta)
 
 if __name__ == "__main__":
     try:
