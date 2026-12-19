@@ -12,18 +12,18 @@ import math
 # color
 THEME = {
     "bg_main": "#000000",          # main page and overlay background
-    "bg_panel": "#140f03",         # primary panel, table cell, and button fill
-    "bg_panel_alt": "#221905",     # alternating column and subheader fill
-    "bg_hover": "#362708",         # row highlight when hovering with mouse
-    "bg_btn_hover": "#2d2107",     # button highlight when hovering
-    "bg_header_hover": "#42300a",  # column header highlight when hovering
+    "bg_panel": "#000000",         # primary panel, table cell, and button fill
+    "bg_panel_alt": "#120f06",     # alternating column and subheader fill
+    "bg_hover": "#2b220a",         # row highlight when hovering with mouse
+    "bg_btn_hover": "#241c08",     # button highlight when hovering
+    "bg_header_hover": "#33280c",  # column header highlight when hovering
     "border_main": "#ffd700",      # outer borders and main outlines
-    "border_subtle": "#3d2e0a",    # inner grid lines
+    "border_subtle": "#33290e",    # inner grid lines
     "text_primary": "#ffd700",     # main headings, totals, and active labels
-    "text_secondary": "#ffe875",   # standard body text and secondary labels
-    "text_hover": "#fff5b8",       # bright text when hovering over a row
+    "text_secondary": "#f5f5f5",   # standard body text and secondary labels
+    "text_hover": "#fff3b0",       # bright text when hovering over a row
     "text_estimated": "#ffae00",   # text color for unranked/estimated levels
-    "text_muted": "#7a621b",       # dimmed text for empty unweighted slots
+    "text_muted": "#6e6244",       # dimmed text for empty unweighted slots
     "danger_fg": "#ffffff",        # close button text on hover
     "danger_bg": "#7f1d1d"         # close button fill on hover
 }
@@ -49,10 +49,18 @@ BASE_ACCURACY = 0.90           # reference accuracy (90%)
 ACCURACY_EXPONENT = 3.25        # how much higher accuracy boosts burger points
 SKILL_ACC_EXPONENT = 0.40      # how much accuracy affects your skill level number
 SKILL_CLEAR_EXPONENT = 0.05    # how much clear lamps affect your skill level number
-CLEAR_DIVISOR = 1.10           # makes a regular full combo equal 1.00x
+CLEAR_DIVISOR = 1.25           # makes a regular full combo equal 1.00x
 
-# bonus multipliers for full combo, perfect, and max clears
-CLEAR_MULT = {8: 1.10, 9: 1.15, 10: 1.18}
+# accuracy full combo bonus thresholds
+FC_ACC_LOW = 0.70
+FC_ACC_MID = 0.90
+FC_ACC_HIGH = 1.00
+FC_MULT_LOW = 1.10
+FC_MULT_MID = 1.25
+FC_MULT_HIGH = 1.40
+
+# bonus multipliers for perfect and max clears (FC uses accuracy scaling)
+CLEAR_MULT = {9: 1.30, 10: 1.35}
 DEFAULT_CLEAR_MULT = 1.0
 
 # short 2-letter tags for terminal display
@@ -74,6 +82,9 @@ PMS_COL = {
     "62": 5, "63": 6, "64": 7, "65": 8
 }
 NUM_PMS_BUTTONS = 9
+EXPECTED_MISS_MIN_CHORD = 8    # impossible chord = expected miss
+MAX_PLAYABLE_CHORD_NOTES = 4   # max buttons reachable at once with two hands
+VIRTUAL_FC_MISS_RATIO = 0.65   # 65 percent of expected miss notes per chord
 
 # difficulty table prefixes and text tags
 INSANE_PREFIXES = ("●", "発狂", "P●", "p●")
@@ -201,6 +212,8 @@ WIDE_MIN_BUTTON_SPAN = 7
 WIDE_MIN_CHORD_NOTES = 4
 WIDE_RATE_MULT = 0.65
 WIDE_MAX_BONUS = 1.5
+FORCED_ONE_HAND_MIN_NOTES = 5  # 5 plus notes force one hand
+FORCED_ONE_HAND_WEIGHT = 3.0   # extra weight for 1 hand chord
 
 TAP_WEIGHT_POWER = 0.48
 TPS_WINDOW_SEC = 1.0
@@ -465,6 +478,25 @@ def est_diff(lvl, notes, lsec, peak=0.0, p95_tps=0.0, jack_rate=0.0, gimmick_bon
 
 # score, display
 
+def fc_mult(acc):
+    # full combo bonus from 1.10x at 70% to 1.25x at 90% then 1.40x at 100% acc
+    if acc <= FC_ACC_LOW:
+        return FC_MULT_LOW
+
+    if acc <= FC_ACC_MID:
+        acc_span = FC_ACC_MID - FC_ACC_LOW
+        mult_span = FC_MULT_MID - FC_MULT_LOW
+        ratio = (acc - FC_ACC_LOW) / acc_span
+        return FC_MULT_LOW + (ratio * mult_span)
+
+    if acc >= FC_ACC_HIGH:
+        return FC_MULT_HIGH
+
+    acc_span = FC_ACC_HIGH - FC_ACC_MID
+    mult_span = FC_MULT_HIGH - FC_MULT_MID
+    ratio = (acc - FC_ACC_MID) / acc_span
+    return FC_MULT_MID + (ratio * mult_span)
+
 def format_skill_lv(d, short=False):
     # format level number into "lv42.5" or "lv48.0 (●3.2)" if above 45.5
     if d <= PLAYLEVEL_COMPRESS_START:
@@ -575,12 +607,12 @@ def is_awkward_meter(mlen):
 def get_chart_info(path, fallback, banner_db=None):
     # make sure the song file exists on disk
     if not path:
-        return fallback, "", 0.0, 0.0, 0.0, 0.0, 0.0
+        return fallback, "", 0.0, 0.0, 0.0, 0.0, 0.0, 0, 0
 
     is_abs = os.path.isabs(path)
     full_path = path if is_abs else os.path.join(DIR, path)
     if not os.path.exists(full_path):
-        return fallback, "", 0.0, 0.0, 0.0, 0.0, 0.0
+        return fallback, "", 0.0, 0.0, 0.0, 0.0, 0.0, 0, 0
 
     chart_dir = os.path.dirname(full_path)
     banner_uri = resolve_img(chart_dir, banner_db)
@@ -694,7 +726,7 @@ def get_chart_info(path, fallback, banner_db=None):
                             events.append((meas_num, meas_frac, ev_kind, col_idx))
 
         if len(events) == 0:
-            return fallback, banner_uri, 0.0, 0.0, 0.0, 0.0, 0.0
+            return fallback, banner_uri, 0.0, 0.0, 0.0, 0.0, 0.0, 0, 0
 
         # put all events in time order (handle bpm/stop changes before notes on the same beat)
         events.sort(key=lambda ev: (ev[0] + ev[1], 0 if ev[2] in ("bpm", "stop") else 1))
@@ -769,11 +801,11 @@ def get_chart_info(path, fallback, banner_db=None):
                         start_t = ln_open.pop(ev_val)
 
                     if start_t is not None and rounded_t > start_t:
-                        ln_spans.append((start_t, rounded_t))
+                        ln_spans.append((start_t, rounded_t, ev_val))
                     hit_events.append((rounded_t, ev_val, LN_END_HIT_WEIGHT))
 
         if len(note_times) < 2:
-            return fallback, banner_uri, 0.0, 0.0, 0.0, 0.0, 0.0
+            return fallback, banner_uri, 0.0, 0.0, 0.0, 0.0, 0.0, 0, 0
 
         # measure drain time (capping long silent breaks at 7 seconds)
         note_times.sort()
@@ -831,7 +863,7 @@ def get_chart_info(path, fallback, banner_db=None):
 
         for hit_t, col_idx, base_w in hit_events:
             held_count = 0
-            for span_start, span_end in ln_spans:
+            for span_start, span_end, _ in ln_spans:
                 if span_start < hit_t < span_end:
                     held_count = held_count + 1
 
@@ -856,8 +888,28 @@ def get_chart_info(path, fallback, banner_db=None):
 
         # measure wide chords
         wide_chords = 0
-        for cols_at_t in ts_cols.values():
-            if len(cols_at_t) >= 2:
+        expected_misses = 0
+        vfc_allowed_misses = 0
+
+        for hit_t, cols_at_t in ts_cols.items():
+            # add active held lns
+            active_btns = set(cols_at_t)
+            for span_start, span_end, span_col in ln_spans:
+                if span_start < hit_t < span_end:
+                    active_btns.add(span_col)
+
+            chord_size = len(active_btns)
+            if chord_size >= EXPECTED_MISS_MIN_CHORD:
+                chord_exp_miss = chord_size - MAX_PLAYABLE_CHORD_NOTES
+                expected_misses = expected_misses + chord_exp_miss
+                # allot 3 allowed misses on 9 chord and 2 on 8 chord
+                vfc_allowed_misses = vfc_allowed_misses + int(chord_exp_miss * VIRTUAL_FC_MISS_RATIO)
+                # cap tap weight on 8 and 9 chords
+                ts_weights[hit_t] = min(ts_weights[hit_t], float(MAX_PLAYABLE_CHORD_NOTES))
+            elif chord_size >= FORCED_ONE_HAND_MIN_NOTES:
+                # 5 to 7 notes force one hand
+                wide_chords = wide_chords + FORCED_ONE_HAND_WEIGHT
+            elif len(cols_at_t) >= 2:
                 button_span = max(cols_at_t) - min(cols_at_t)
                 is_wide_span = button_span >= WIDE_MIN_BUTTON_SPAN
                 is_dense_chord = len(cols_at_t) >= WIDE_MIN_CHORD_NOTES
@@ -869,7 +921,7 @@ def get_chart_info(path, fallback, banner_db=None):
         wide_bonus = min(wide_rate * WIDE_RATE_MULT, WIDE_MAX_BONUS)
 
         # add hold pressure every 0.25s inside active long notes
-        for span_start, span_end in ln_spans:
+        for span_start, span_end, _ in ln_spans:
             tick_t = round(span_start + LN_TICK_STEP_SEC, 4)
             while tick_t < span_end:
                 ts_weights[tick_t] = ts_weights.get(tick_t, 0.0) + LN_TICK_WEIGHT
@@ -922,10 +974,10 @@ def get_chart_info(path, fallback, banner_db=None):
         safe_active_for_jack = max(active_sec, 1.0)
         jack_rate = jack_count / safe_active_for_jack
 
-        return final_act, banner_uri, eff_tps, jack_rate, gimmick_bonus, ln_bonus, wide_bonus
+        return final_act, banner_uri, eff_tps, jack_rate, gimmick_bonus, ln_bonus, wide_bonus, expected_misses, vfc_allowed_misses
 
     except Exception:
-        return fallback, banner_uri, 0.0, 0.0, 0.0, 0.0, 0.0
+        return fallback, banner_uri, 0.0, 0.0, 0.0, 0.0, 0.0, 0, 0
 
 # db and beatoraja table load
 
@@ -1111,6 +1163,8 @@ def score_chart(sha, clr, epg, lpg, egr, lgr, sn, misses, meta, levels, insane_q
     gimmick_bonus = info[4]
     ln_bonus = info[5] if len(info) > 5 else 0.0
     wide_bonus = info[6] if len(info) > 6 else 0.0
+    expected_misses = info[7] if len(info) > 7 else 0
+    vfc_allowed_misses = info[8] if len(info) > 8 else 0
 
     hdr_tag = str(in_lvl) if in_lvl else ""
     stated = f"lv{hdr_tag}" if hdr_tag != "" else "--"
@@ -1187,15 +1241,26 @@ def score_chart(sha, clr, epg, lpg, egr, lgr, sn, misses, meta, levels, insane_q
         term_diff = f"~lv{diff:.1f}"
         is_est = True
 
+    # subtract expected misses from 8 and 9 chords
+    raw_misses = misses or 0
+    m_cnt = max(0, raw_misses - expected_misses)
+    reachable_notes = max(1, notes - expected_misses)
+
     # calculate accuracy percentage, clear bonus, skill level, and final burger points
-    m_cnt = misses or 0
     pg_points = (epg + lpg) * 2
     gr_points = egr + lgr
     ex_score = pg_points + gr_points
-    max_ex_score = notes * 2
-    acc = ex_score / max_ex_score
+    max_ex_score = reachable_notes * 2
+    acc = min(1.0, ex_score / max_ex_score)
 
-    raw_clear_mult = CLEAR_MULT.get(clr, DEFAULT_CLEAR_MULT)
+    # virtual fc when cleared and misses stay within 3 per 9 chord
+    is_virtual_fc = (clr >= 4) and (vfc_allowed_misses > 0) and (raw_misses <= vfc_allowed_misses)
+
+    if clr == 8 or is_virtual_fc:
+        raw_clear_mult = fc_mult(acc)
+    else:
+        raw_clear_mult = CLEAR_MULT.get(clr, DEFAULT_CLEAR_MULT)
+
     c_mult = raw_clear_mult / CLEAR_DIVISOR
 
     acc_ratio = acc / BASE_ACCURACY
@@ -1204,7 +1269,7 @@ def score_chart(sha, clr, epg, lpg, egr, lgr, sn, misses, meta, levels, insane_q
     diff_factor = curve(diff) / NORM_45
     acc_factor = acc_ratio ** ACCURACY_EXPONENT
     len_factor = len_mult(lsec)
-    miss_factor = miss_mult(m_cnt, notes)
+    miss_factor = miss_mult(m_cnt, reachable_notes)
 
     val = BASE_BURGER_SCORE * diff_factor * acc_factor * c_mult * len_factor * miss_factor
 
@@ -1217,7 +1282,7 @@ def score_chart(sha, clr, epg, lpg, egr, lgr, sn, misses, meta, levels, insane_q
         lstr = "--:--"
 
     acc_pct = acc * 100.0
-    return (val, lbl, clr, acc_pct, lstr, title, plv, b_uri, diff, lsec, is_est, m_cnt, term_diff, stated, sha)
+    return (val, lbl, clr, acc_pct, lstr, title, plv, b_uri, diff, lsec, is_est, m_cnt, term_diff, stated, sha, is_virtual_fc)
 
 # player score db read
 
